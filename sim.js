@@ -7,17 +7,17 @@ export const WAITING = 0, CARRIED = 1, FLYING = 2, LANDED = 3; // the relay item
 
 const overlaps = (a, b) => a.x + a.w > b.x + SKIN && b.x + b.w > a.x + SKIN && a.y + a.h > b.y + SKIN && b.y + b.h > a.y + SKIN;
 const approach = (from, to, step) => from < to ? Math.min(from + step, to) : Math.max(from - step, to);
-const SLOTS = [...Array(MAX).keys()];
+export const SLOTS = [...Array(MAX).keys()];
 
 export function parseRoom(text) {
-	const r = { name: '', spawns: [], terrain: [], hazards: [], mats: [], platforms: [], triggers: [], raft: -1, ribbon: 0, relay: null, sweepers: [], flags: [], cogs: [], seesaws: [], belts: [], jellies: [], gums: [], dark: false };
+	const r = { name: '', spawns: [], terrain: [], hazards: [], mats: [], platforms: [], triggers: [], raft: -1, ribbon: 0, relay: null, sweepers: [], flags: [], cogs: [], seesaws: [], belts: [], jellies: [], gums: [], tints: [], fans: [], chases: [], dark: false };
 	text.split('\n').forEach((line, i) => {
 		const words = line.split('#')[0].trim().split(/\s+/), word = words.shift();
 		if (!word) return;
 		if (word === 'name') { r.name = line.trim().slice(5).trim(); return; }
 		const num = () => { const n = Number(words.shift()); if (!Number.isFinite(n)) throw Error(`line ${i + 1}: ${line}`); return n; };
 		const box = () => ({ x: num(), y: num(), w: num(), h: num() });
-		const target = name => [...r.belts, ...r.jellies, ...r.gums].some(b => b.name === name) ? name : name === 'item' || name === 'tray' || name === 'light' ? name : r.platforms.findIndex(p => p.name === name);
+		const target = name => [...r.belts, ...r.jellies, ...r.gums, ...r.tints, ...r.fans].some(b => b.name === name) ? name : name === 'item' || name === 'tray' || name === 'light' ? name : r.platforms.findIndex(p => p.name === name);
 		if (word === 'bounds' || word === 'item' || word === 'exit') r[word] = box();
 		else if (word === 'terrain') r.terrain.push(box());
 		else if (word === 'hazard') r.hazards.push(box());
@@ -33,6 +33,9 @@ export function parseRoom(text) {
 			r.platforms.push({ name: words.shift(), box: box(), dx: num(), dy: num(), speed: num(), delay: word === 'gate' ? num() : 0, steps: 0 });
 		else if (word === 'belt') r.belts.push({ name: words.shift(), x: num(), y: num(), w: num(), speed: num() });
 		else if (word === 'jelly' || word === 'gum') r[word === 'gum' ? 'gums' : 'jellies'].push({ name: words.shift(), x: num(), y: num(), w: num() });
+		else if (word === 'tint') r.tints.push({ name: words.shift(), ...box(), team: num() });
+		else if (word === 'fan') r.fans.push({ name: words.shift(), ...box() });
+		else if (word === 'chase') r.chases.push({ x: num(), to: num(), line: num(), speed: num() });
 		else if (word === 'raft') {
 			const p = { name: words.shift(), box: box(), dx: 0, steps: num(), dy: num(), speed: num(), delay: 0 };
 			p.dy *= p.steps; r.raft = r.platforms.length; r.platforms.push(p);
@@ -58,7 +61,7 @@ export class Sim {
 	}
 	fresh(attempt) {
 		const n = this.r.platforms.length;
-		return { attempt, tick: 0, total: 0, ack: Array(MAX).fill(0), travel: Array(n).fill(0), hold: Array(n).fill(0), active: 0, flag: 0, cogs: 0, throws: 0, fives: 0, launches: 0, slings: 0, collected: 0, cleared: 0, vote: Array(MAX).fill(0),
+		return { attempt, tick: 0, total: 0, ack: Array(MAX).fill(0), travel: Array(n).fill(0), hold: Array(n).fill(0), active: 0, flag: 0, cogs: 0, throws: 0, fives: 0, launches: 0, slings: 0, collected: 0, cleared: 0, vote: Array(MAX).fill(0), chase: Array(this.r.chases.length).fill(0),
 			board: 0, raftLevel: 0, raftPending: 0, raftArmed: 0, relay: WAITING, carrier: -1, relayTime: 0, players: SLOTS.map(freshPlayer) };
 	}
 	openPart(i) { const p = this.r.platforms[i]; return this.s.travel[i] / Math.hypot(p.dx, p.dy); }
@@ -73,9 +76,20 @@ export class Sim {
 	weight(t) { return SLOTS.filter(i => this.solid(i) && overlaps(this.box(i), t.box)).length; } // how many stand on a heavy pad
 	on(t) { return this.s.active >> t & 1; }
 
+	// Every other friend is a star (0), the rest are moons (1). A tinted block is solid for one of the two; its switch turns that round
+	team(i) { let n = 0; for (let j = 0; j < i; ++j) n += this.s.players[j].roster ? 1 : 0; return n % 2; }
+	tintTeam(t) { return this.switched(t.name) ? 1 - t.team : t.team; }
+	// The dust bunny: starts when everybody has come and somebody runs, and goes to sleep at the end of its way
+	chaserAt(n, tick = this.s.tick) { const c = this.r.chases[n], x = this.s.chase[n] ? c.x + c.speed * (tick - this.s.chase[n]) * DT : c.to; return x < c.to ? x : null; }
+	updateChase() {
+		const here = this.s.players.filter((_, i) => this.solid(i));
+		this.r.chases.forEach((c, n) => { if (!this.s.chase[n] && here.length && here.every(p => p.x > c.x + 1) && here.some(p => p.x > c.line && p.x < c.to)) this.s.chase[n] = this.s.tick; });
+	}
+	caught(a) { return this.r.chases.some((c, n) => { const x = this.chaserAt(n); return x !== null && a.x < x && a.x + a.w > c.x - 3; }); }
+
 	blocked(i) {
 		const a = this.box(i);
-		return this.r.terrain.some(t => overlaps(a, t)) || this.r.platforms.some((_, n) => overlaps(a, this.platformBox(n)))
+		return this.r.terrain.some(t => overlaps(a, t)) || this.r.tints.some(t => this.tintTeam(t) === this.team(i) && overlaps(a, t)) || this.r.platforms.some((_, n) => overlaps(a, this.platformBox(n)))
 			|| SLOTS.some(j => j !== i && this.solid(j) && overlaps(a, this.box(j)));
 	}
 	place(i) {
@@ -112,6 +126,7 @@ export class Sim {
 			if (Math.abs(limit) < Math.abs(d)) { d = limit; if (hit) hit.id = id; }
 		};
 		for (const t of this.r.terrain) test(t, 0);
+		for (const t of this.r.tints) if (this.tintTeam(t) === this.team(i)) test(t, 0);
 		this.r.platforms.forEach((_, n) => test(this.platformBox(n), PLATFORM + n));
 		if (players) for (const j of SLOTS) if (j !== i && this.solid(j)) test(this.box(j), PLAYER + j);
 		const b = this.r.bounds;
@@ -222,6 +237,8 @@ export class Sim {
 			p.buffer = p.coyote = 0;
 		}
 		else if (input.jump && !grounded && p.coyote <= 0 && this.hanging(i)) { p.vy = SLING; p.buffer = 0; ++s.slings; }
+		// Wind from a fan carries you up to its top
+		if (this.r.fans.some(f => p.x > f.x && p.x < f.x + f.w && p.y > f.y - 0.1 && p.y < f.y + f.h && this.switched(f.name))) p.vy = Math.max(p.vy, Math.min(8, p.vy + (GRAVITY + 30) * DT));
 		const wantY = p.vy * DT - 0.5 * GRAVITY * DT * DT;
 		p.vy = Math.max(p.vy - GRAVITY * DT, -MAX_FALL);
 		p.support = NONE;
@@ -383,8 +400,9 @@ export class Sim {
 		s.active = active;
 		r.flags.forEach((f, n) => { if (n >= s.flag && this.everyoneIn(f)) s.flag = n + 1; });
 		this.updateItem(inputs);
+		this.updateChase();
 		r.cogs.forEach((c, n) => { const near = { x: c.x - REACH, y: c.y - REACH, w: c.w + REACH * 2, h: c.h + REACH * 2 }; if (!(s.cogs >> n & 1) && SLOTS.some(i => this.solid(i) && overlaps(this.box(i), near))) s.cogs |= 1 << n; });
-		if (SLOTS.some(i => { const a = this.box(i); return this.solid(i) && (a.y < r.bounds.y - 3 || r.hazards.some(h => overlaps(a, h)) || r.sweepers.some((_, n) => overlaps(a, this.sweeperBox(n)))); })) {
+		if (SLOTS.some(i => { const a = this.box(i); return this.solid(i) && (a.y < r.bounds.y - 3 || this.caught(a) || r.hazards.some(h => overlaps(a, h)) || r.sweepers.some((_, n) => overlaps(a, this.sweeperBox(n)))); })) {
 			if (!authority) return '';
 			this.restart(false);
 			return 'failed';

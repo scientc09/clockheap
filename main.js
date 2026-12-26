@@ -1,6 +1,8 @@
-import { FIRST, Game, TOYS, cleanCode } from './net.js';
+import { FIRST, Game, REST, TOYS, cleanCode } from './net.js';
+import { AWARDS } from './awards.js';
+import { HATS, drawHat } from './hats.js';
 import { COLOURS, NAMES, Preview, View, builtIn, drawToy } from './view.js';
-import { CHAPTERS, LEVELS } from './levels.js';
+import { CHAPTERS, LEVELS, isMix, levelOf } from './levels.js';
 import { testBot } from './sim.js';
 const $ = id => document.getElementById(id), names = LEVELS.map(l => l.name);
 const query = new URLSearchParams(location.search);
@@ -61,7 +63,7 @@ for (const b of $('touch').children) {
 	for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(end, e => { if (fingers.delete(e.pointerId)) press(); });
 	b.addEventListener('contextmenu', e => e.preventDefault());
 }
-for (const b of $('says').children) b.onclick = () => { game.say(+b.dataset.k); b.blur(); };
+for (const b of $('says').querySelectorAll('[data-k]')) b.onclick = () => { game.say(+b.dataset.k); b.blur(); };
 let padJump = false, padAct = false;
 function keys() {
 	const pad = [...(navigator.getGamepads?.() || [])].find(Boolean), stick = pad?.axes[0] || 0, press = !!pad?.buttons[0]?.pressed, toss = !!pad?.buttons[2]?.pressed;
@@ -85,14 +87,17 @@ async function busy(work, text) {
 	try { await work(); note(''); openLobby(); } catch (e) { note(e.message); }
 	all.forEach(b => b.disabled = false); refresh();
 }
-$('host').onclick = () => busy(async () => { await game.startHosting(); game.setParty(+localStorage.party || 2); }, 'Opening a room…');
-$('join').onsubmit = e => { e.preventDefault(); const code = cleanCode($('code').value); code.length === 5 ? busy(() => game.joinRoom(code), 'Joining…') : note('A code has five letters.'); };
+$('host').onclick = () => busy(async () => { await game.startHosting(); game.setParty(+localStorage.party || 2); wear(myHat()); }, 'Opening a room…');
+$('join').onsubmit = e => { e.preventDefault(); const code = cleanCode($('code').value); code.length === 5 ? busy(async () => { await game.joinRoom(code); wear(myHat()); }, 'Joining…') : note('A code has five letters.'); };
 $('copy').onclick = async () => { const link = location.origin + location.pathname + '?room=' + game.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Copied. Send it!'; } catch { prompt('Send this link to your friend', link); } setTimeout(() => $('copy').textContent = 'Copy invite link', 2500); };
 $('go').onclick = () => { if (game.host) game.start(); else { const s = game.seats[game.seat]; if (s) game.send(game.link, { t: 'ready', ready: !s.ready }); } };
 $('retry').onclick = e => { game.restart(true); e.target.blur(); };
 $('mute').onclick = e => { mute(); e.target.blur(); };
 $('tune').onclick = e => { music(); e.target.blur(); };
-$('menu').onclick = () => { game.toMenu(LEVELS[game.room].chapter); };
+$('menu').onclick = () => { game.toMenu(isMix(game.room) ? -1 : LEVELS[game.room].chapter); };
+$('more').onclick = e => { document.body.classList.toggle('more'); e.target.blur(); };
+$('corner').addEventListener('click', () => document.body.classList.remove('more'));
+$('next').onclick = () => game.next(); $('again').onclick = () => game.again();
 
 // Your own characters: trimmed, made smaller, kept in this browser, and shown to friends in your room only
 const saved = (() => { try { return JSON.parse(localStorage.characters || '[]'); } catch { return []; } })();
@@ -136,18 +141,32 @@ const pick = skin => game.host ? game.setSkin(0, skin) : game.send(game.link, { 
 const nameOf = skin => typeof skin === 'number' ? NAMES[skin] : game.pics.get(skin)?.name || 'Arriving…';
 // Best time and most cogs for every room, kept in this browser
 const best = (() => { try { return JSON.parse(localStorage.best || '{}'); } catch { return {}; } })(), seconds = t => (t / 60).toFixed(1) + ' s', cogsOf = n => (n & 1) + (n >> 1 & 1) + (n >> 2 & 1);
-let shown = '', result = '';
+// Every cog ever found, with any number of friends, counts towards the next hat
+const purse = () => Object.values(best).reduce((sum, b) => sum + (b.c || 0), 0), myHat = () => HATS[+localStorage.hat]?.[1] <= purse() ? +localStorage.hat : 0;
+function wear(hat) { localStorage.hat = hat; if (game.host) game.setHat(0, hat); else game.send(game.link, { t: 'hat', hat }); }
+// Medals: the time a scripted team needs, with room for people
+const MEDALS = [['Gold', 1.5, '#ffcf6b', 6], ['Silver', 2.3, '#d3dcf2', 12], ['Bronze', Infinity, '#e0935f', 0]];
+const parOf = (room, size) => momentsOf(size)?.[room]?.[8], medalOf = (room, size, t) => { const par = parOf(room, size); return par ? MEDALS.findIndex(m => t / 60 <= par * m[1] + m[3]) : -1; };
+const medal = k => { const i = make('i', 'medal'); i.style.setProperty('--m', MEDALS[k][2]); i.setAttribute('role', 'img'); i.setAttribute('aria-label', MEDALS[k][0] + ' medal'); i.title = MEDALS[k][0]; return i; };
+const hatPic = kind => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 96; g.setTransform(100, 0, 0, -100, 48, 68); drawHat(kind, brush(g)); return c; };
+const brush = g => ({ g, box: (q, f, r = 0) => { g.fillStyle = f; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, r); g.fill(); }, disc: (x, y, rx, f, ry = rx) => { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); }, line: (ax, ay, bx, by, w, f) => { g.strokeStyle = f; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); } });
+let shown = '', shownHats = '', result = null;
 function finish() {
-	const s = game.sim.s, name = names[game.room] + '|' + game.size, old = best[name], cogs = cogsOf(s.cogs), record = !old || s.total < old.t;
+	const s = game.sim.s, name = levelOf(game.room).name + '|' + game.size, old = best[name], cogs = cogsOf(s.cogs), record = !old || s.total < old.t, had = purse();
 	best[name] = { t: record ? s.total : old.t, c: Math.max(cogs, old?.c || 0) };
-	localStorage.best = JSON.stringify(best); localStorage['next' + game.size] = (game.room + 1) % LEVELS.length;
-	return `${seconds(s.total)}, ${cogs} of 3 cogs.${old && record ? ' New best time!' : ''} `;
+	localStorage.best = JSON.stringify(best); if (!isMix(game.room)) localStorage['next' + game.size] = (game.room + 1) % LEVELS.length;
+	const now = purse(), hat = HATS.findLastIndex(h => h[1] > had && h[1] <= now); result = { at: performance.now() };
+	const k = medalOf(game.room, game.size, s.total), goal = k > 0 ? Math.floor(parOf(game.room, game.size) * MEDALS[k - 1][1] + MEDALS[k - 1][3]) : 0;
+	$('donemedal').replaceChildren(...k < 0 ? [] : [medal(k)]); $('donename').textContent = isMix(game.room) ? 'Surprise level cleared!' : game.room + 1 === LEVELS.length ? 'You finished every level!' : LEVELS[game.room + 1].first ? 'Chapter complete!' : 'You did it together!';
+	$('doneline').textContent = `${seconds(s.total)}${old && record ? ', new best time' : ''}. ${cogs} of 3 cogs.${goal ? ` ${MEDALS[k - 1][0]} is ${goal} s.` : ''}`;
+	$('awards').replaceChildren(...game.awards.filter(([i]) => game.seats[i].taken).map(([i, a]) => { const li = make('li'), t = make('span'); t.append(make('b', '', AWARDS[a][0]), make('small', '', (i === game.seat ? 'You ' : '') + AWARDS[a][1])); li.append(face(i), t); return li; }));
+	$('newhat').hidden = hat < 1; if (hat > 0) { $('newhat').replaceChildren(hatPic(hat), `New hat: ${HATS[hat][0]}. Put it on`); $('newhat').onclick = () => { wear(hat); $('newhat').hidden = true; }; }
 }
 
 // ---- The picture menus. Every group size has its own levels, so it has its own progress and its own times
 const make = (tag, cls, words) => { const x = document.createElement(tag); if (cls) x.className = cls; if (words !== undefined) x.textContent = words; return x; };
 const upNext = size => LEVELS[+localStorage['next' + size]] ? +localStorage['next' + size] : 0;
-const record = (level, size) => best[names[level] + '|' + size];
+const record = (level, size) => best[levelOf(level).name + '|' + size];
 const progress = (size, chapter) => LEVELS.reduce((sum, l, i) => { const b = (chapter === undefined || l.chapter === chapter) && record(i, size); if (b) { ++sum.done; sum.cogs += b.c; } return sum; }, { done: 0, cogs: 0 });
 const picsReady = () => [...view.images.values()].filter(im => im.complete).length;
 const cast = size => Array.from({ length: size }, (_, i) => game.seats[i]?.taken ? game.seats[i] : { skin: FIRST[i] });
@@ -176,11 +195,11 @@ function card(cls, room, at, open) {
 	return b;
 }
 const cogRow = n => { const c = make('span', 'cogs'); c.setAttribute('aria-label', `${n} of 3 cogs`); for (let i = 0; i < 3; ++i) c.append(make('i', i < n ? 'got' : '')); return c; };
-let menuKey = ''; const TONES = ['#7df5dc', '#ffa9c6', '#cbb8ff', '#a3bfff', '#a8ecff', '#ffd27a', '#ff6fc0'];
+let menuKey = ''; const TONES = ['#7df5dc', '#ffa9c6', '#cbb8ff', '#a3bfff', '#a8ecff', '#ffd27a', '#ff6fc0', '#ffe08a'];
 function menu() {
-	const size = game.here(), ch = game.menu.chapter, all = progress(size), next = upNext(size), key = [size, ch, all.done, all.cogs, game.host, game.seats.map(s => s.taken ? s.skin : '-')].join();
+	const size = game.here(), ch = game.menu.chapter, all = progress(size), next = upNext(size), key = [size, ch, all.done, all.cogs, game.host, !!momentsOf(size), game.menu.mixes, game.seats.map(s => s.taken ? s.skin + '/' + s.hat : '-')].join();
 	$('back').textContent = ch < 0 ? '‹ Lobby' : '‹ Chapters'; $('back').hidden = !game.host;
-	$('picktitle').textContent = ch < 0 ? 'Choose a chapter' : CHAPTERS[ch].name;
+	$('picktitle').textContent = ch < 0 ? page() ? 'Surprise levels' : 'Choose a chapter' : CHAPTERS[ch].name;
 	$('pickline').textContent = ch < 0 ? `Made for ${size} players. You have finished ${all.done} of ${LEVELS.length} levels and found ${all.cogs} cogs with this group size.` : CHAPTERS[ch].line;
 	const here = game.seats.filter(s => s.here).length;
 	$('pickhint').textContent = here < 2 ? 'Your friend left. Go back to the lobby to invite them again.' : game.host ? '' : 'Tap a card to show the others what you would like. The host opens it.';
@@ -190,16 +209,21 @@ function menu() {
 		if (ch < 0) {
 			const go = card('card wide', next, next, () => game.enter(next)), t = make('span', 'words'); t.append(make('small', '', all.done ? 'Keep going' : 'Start here'), make('b', '', names[next]), make('span', '', `Chapter ${LEVELS[next].chapter + 1}: ${CHAPTERS[LEVELS[next].chapter].name}`)); go.append(t); go.style.setProperty('--tone', TONES[LEVELS[next].chapter]); cards.push(go);
 			CHAPTERS.forEach((c, k) => {
-				const first = LEVELS.findIndex(l => l.chapter === k), n = c.levels.length, done = progress(size, k), b = card('card chapter', first + [6, 9, 3, 2, 1, 4, 5][k], first, () => game.toMenu(k)), t = make('span', 'words'), bar = make('span', 'bar'); b.style.setProperty('--tone', TONES[k]);
+				const first = LEVELS.findIndex(l => l.chapter === k), n = c.levels.length, done = progress(size, k), b = card('card chapter', first + [6, 9, 3, 2, 1, 4, 5, 6][k], first, () => game.toMenu(k)), t = make('span', 'words'), bar = make('span', 'bar'); b.style.setProperty('--tone', TONES[k]);
 				bar.style.setProperty('--part', done.done / n); t.append(make('b', '', c.name), make('span', 'line', c.line), bar, make('span', 'count', `${done.done} / ${n} levels, ${done.cogs} / ${n * 3} cogs`)); b.append(make('i', 'badge', k + 1), t); cards.push(b);
+			});
+			// The second page: levels nobody has seen before
+			(game.menu.mixes || []).forEach((n, k) => {
+				const l = levelOf(n), like = LEVELS.findIndex(q => q.chapter === l.chapter) + 7 + k, b = card('card mix', like, n, () => game.enter(n)), t = make('span', 'words'), r = record(n, size); b.style.setProperty('--tone', TONES[l.chapter]);
+				t.append(make('small', '', ['Level of the day', 'Quick surprise', 'Big surprise', 'Wild surprise'][k]), make('b', '', l.name), make('span', '', r ? `Done in ${seconds(r.t)}` : ['The same for everybody, new tomorrow', 'Two puzzles, a minute or so', 'Four puzzles in a row', 'Six puzzles. Good luck!'][k])); b.append(t); cards.push(b);
 			});
 		}
 		else LEVELS.forEach((l, i) => {
 			if (l.chapter !== ch) return;
-			const b = card('card level' + (i === next ? ' next' : ''), i, i, () => game.enter(i)); b.style.setProperty('--tone', TONES[ch]); const r = record(i, size), t = make('span', 'words'), foot = make('span', 'foot'); foot.append(make('span', '', r ? seconds(r.t) : i === next ? 'Up next' : 'New'), cogRow(r?.c || 0)); t.append(make('b', '', l.name), foot); b.append(make('i', 'badge', i - LEVELS.findIndex(q => q.chapter === ch) + 1), t); if (r) b.classList.add('done'); cards.push(b);
+			const b = card('card level' + (i === next ? ' next' : ''), i, i, () => game.enter(i)); b.style.setProperty('--tone', TONES[ch]); const r = record(i, size), t = make('span', 'words'), foot = make('span', 'foot'); const time = make('span', '', r ? seconds(r.t) : i === next ? 'Up next' : 'New'), k = r ? medalOf(i, size, r.t) : -1; if (k >= 0) time.prepend(medal(k)); foot.append(time, cogRow(r?.c || 0)); t.append(make('b', '', l.name), foot); b.append(make('i', 'badge', i - LEVELS.findIndex(q => q.chapter === ch) + 1), t); if (r) b.classList.add('done'); cards.push(b);
 		});
 		// Never more than nine on a page; swipe, scroll or use the arrows for the next one
-		const pages = []; for (let i = 0; i < cards.length; i += 9) { const g = make('div', 'page' + (ch < 0 ? ' chapters' : '')); g.append(...cards.slice(i, i + 9)); pages.push(g); }
+		const pages = []; for (let i = 0; i < cards.length; i += 9) { const g = make('div', 'page' + (ch >= 0 ? '' : i ? ' mixes' : ' chapters')); g.append(...cards.slice(i, i + 9)); pages.push(g); }
 		$('cards').replaceChildren(...pages); $('cards').scrollLeft = 0; const at = pages.findIndex(g => g.querySelector('.next')); if (at > 0) $('cards').scrollLeft = pages[at].offsetLeft;
 		$('dots').replaceChildren(...pages.map((_, i) => { const d = make('button'); d.setAttribute('aria-label', `Page ${i + 1}`); d.onclick = () => turn(i); return d; })); $('pages').hidden = pages.length < 2; turned();
 	}
@@ -207,7 +231,7 @@ function menu() {
 }
 const page = () => Math.round($('cards').scrollLeft / ($('cards').clientWidth || 1));
 function turn(n) { $('cards').scrollTo({ left: n * $('cards').clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
-function turned() { const n = page(), all = $('dots').children; [...all].forEach((d, i) => d.setAttribute('aria-current', i === n)); $('prev').disabled = n < 1; $('nextpage').disabled = n >= all.length - 1; }
+function turned() { const n = page(), all = $('dots').children; if (game.menu.chapter < 0) $('picktitle').textContent = n ? 'Surprise levels' : 'Choose a chapter'; [...all].forEach((d, i) => d.setAttribute('aria-current', i === n)); $('prev').disabled = n < 1; $('nextpage').disabled = n >= all.length - 1; }
 $('cards').addEventListener('scroll', turned); $('prev').onclick = () => turn(page() - 1); $('nextpage').onclick = () => turn(page() + 1);
 $('cards').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && Math.abs(e.deltaY) > 12 && performance.now() - (turn.last || 0) > 450) { turn.last = performance.now(); turn(page() + Math.sign(e.deltaY)); } }, { passive: true });
 $('back').onclick = () => game.menu.chapter < 0 ? game.toLobby() : game.toMenu(-1);
@@ -220,25 +244,25 @@ $('cards').addEventListener('keydown', e => {
 for (let n = 2; n <= game.seats.length; ++n) { const b = make('button', '', n); b.setAttribute('aria-label', n + ' players'); b.onclick = () => { localStorage.party = n; game.setParty(n); }; $('sizes').append(b); }
 let upKey = '';
 function refresh() {
-	if (game.phase !== 'cleared') result = ''; else result ||= finish();
+	if (game.phase !== 'cleared') result = null; else if (!result) finish(); $('done').hidden = game.phase !== 'cleared'; $('done').classList.toggle('guest', !game.host);
 	const p = game.phase, inRoom = p === 'playing' || p === 'cleared' || (p === 'lost');
 	$('home').hidden = p !== 'off'; $('lobby').hidden = p !== 'lobby'; $('pick').hidden = p !== 'menu'; if (p === 'menu') menu(); else menuKey = '';
 	$('top').hidden = $('corner').hidden = $('says').hidden = !inRoom; $('menu').hidden = !game.host;
-	$('touch').hidden = !(inRoom && matchMedia('(pointer: coarse)').matches);
-	$('title').textContent = `${game.room + 1}  ${names[game.room]}`; tip();
-	const l = LEVELS[game.room], opening = p === 'playing' && l.first && refresh.intro !== game.room;
+	const thumbs = inRoom && matchMedia('(pointer: coarse)').matches; $('touch').hidden = !thumbs; document.body.classList.toggle('thumbs', thumbs); if (!thumbs) document.body.classList.remove('more');
+	$('title').textContent = isMix(game.room) ? levelOf(game.room).name : `${game.room + 1}  ${names[game.room]}`; tip();
+	const l = levelOf(game.room), opening = p === 'playing' && l.first && refresh.intro !== game.room;
 	if (p !== 'cleared') refresh.intro = p === 'playing' ? game.room : -1;
 	if (opening) { const ch = CHAPTERS[l.chapter]; $('chapter').replaceChildren(...[['small', `Chapter ${l.chapter + 1}`], ['b', ch.name], ['span', ch.line]].map(([tag, words]) => { const x = document.createElement(tag); x.textContent = words; return x; })); $('chapter').hidden = false; $('chapter').getAnimations().forEach(a => { a.cancel(); a.play(); }); }
 	if (!inRoom) $('chapter').hidden = true;
 	const missing = game.seats.some(s => s.taken && !s.here);
-	const words = p === 'lost' ? 'Connection lost. Getting you back in…' : p === 'cleared' ? result + (game.room + 1 === LEVELS.length ? 'You finished every level. What a team!' : LEVELS[game.room + 1].first ? 'Chapter complete! What a team!' : 'You did it together! Next level…') : p === 'playing' && game.seat < 0 ? 'They are in the middle of a room. You join at the next one.' : p === 'playing' && missing ? 'A friend lost connection. Their place is kept.' + (game.host ? ' Restart to go on without them.' : '') : '';
+	const words = p === 'lost' ? 'Connection lost. Getting you back in…' : p === 'playing' && game.seat < 0 ? 'They are in the middle of a room. You join at the next one.' : p === 'playing' && missing ? 'A friend lost connection. Their place is kept.' + (game.host ? ' Restart to go on without them.' : '') : '';
 	$('banner').hidden = !words; $('banner').textContent = words;
 	if (p !== 'lobby') return;
 	$('roomcode').textContent = game.code;
 	const me = game.seats[game.seat], here = game.seats.filter(s => s.here).length;
 	const party = Math.max(game.party, here); [...$('sizes').children].forEach((b, i) => { b.setAttribute('aria-pressed', i + 2 === party); b.disabled = !game.host || i + 2 < here; }); $('partyname').textContent = game.host ? 'How many are playing?' : `Playing with ${party}`;
 	const next = upNext(party), k = progress(party); $('upnextwhen').textContent = `${k.done ? 'Up next' : 'First up'} for ${party} players`; $('upnextname').textContent = names[next]; $('upnextline').textContent = k.done ? `${k.done} of ${LEVELS.length} levels done, ${k.cogs} cogs found` : `${LEVELS.length} levels, built for ${party}`;
-	const up = [next, party, game.seats.map(s => s.taken ? s.skin : '-')].join(); if (up !== upKey) { upKey = up; const c = document.createElement('canvas'); c.id = 'upnextpic'; $('upnextpic').replaceWith(c); shoot(c, next, party); }
+	const up = [next, party, game.seats.map(s => s.taken ? s.skin + '/' + s.hat : '-')].join(); if (up !== upKey) { upKey = up; const c = document.createElement('canvas'); c.id = 'upnextpic'; $('upnextpic').replaceWith(c); shoot(c, next, party); }
 	$('seats').replaceChildren(...game.seats.flatMap((s, i) => {
 		if (!s.taken && i < party) { const li = make('li', 'empty'); li.append(make('i'), 'Waiting for a friend'); return [li]; }
 		if (!s.taken) return [];
@@ -255,11 +279,15 @@ function refresh() {
 			if (typeof skin === 'string' || skin >= 4) { const im = new Image(); im.src = typeof skin === 'string' ? game.pics.get(skin).data : builtIn(skin); im.alt = ''; b.append(im); }
 			else {
 				const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 120; g.setTransform(84, 0, 0, -84, 60, 110);
-				const box = (q, f, r = 0) => { g.fillStyle = f; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, r); g.fill(); }, disc = (x, y, rx, f, ry = rx) => { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); }, line = (ax, ay, bx, by, w, f) => { g.strokeStyle = f; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); };
-				drawToy(skin, { g, box, disc, line }); b.append(c);
+				drawToy(skin, brush(g)); b.append(c);
 			}
 			return b;
 		}));
+	}
+	const have = purse(), hats = have + '|' + me?.hat;
+	if (hats !== shownHats) {
+		shownHats = hats; const goal = HATS.find(h => h[1] > have); $('hatline').textContent = `${have} cogs found. ${goal ? `${goal[1] - have} more for the next hat.` : 'You have every hat!'}`;
+		$('hats').replaceChildren(...HATS.map(([name, cost], k) => { const b = make('button', cost > have ? 'locked' : ''); b.title = cost > have ? `${name}: ${cost} cogs` : name; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', (me?.hat || 0) === k); b.disabled = cost > have; b.onclick = () => wear(k); if (k) b.append(hatPic(k)); else b.append(make('span', '', 'None')); if (cost > have) b.append(make('small', '', cost)); return b; }));
 	}
 	$('go').textContent = game.host ? here > 1 && here < party ? `Start with ${here}` : 'Start' : me?.ready ? 'Ready! (tap to change)' : 'I’m ready';
 	$('go').disabled = game.host && !game.canStart();
@@ -273,13 +301,14 @@ function advance() { const now = performance.now(), dt = Math.min((now - last) /
 function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) { $('score').textContent = score.old = words; tip(); } }
 // The hint for the puzzle you stand at, or else the next one
 function tip() { const acts = game.acts, x = game.sim.s.players[Math.max(0, game.seat)].x, at = acts ? acts.findLastIndex(a => a.from <= x) : 0, words = acts?.slice(Math.max(0, at)).find(a => a.tip)?.tip ?? game.tip ?? ''; if ($('tip').textContent !== words) $('tip').textContent = words; }
-(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); })();
+(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
 new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)']))).onmessage = () => { if (document.hidden) advance(); };
 addEventListener('resize', () => { for (const q of shots.values()) { q.pic = null; q.drawn = -1; } });
 addEventListener('pagehide', () => { game.link?.close(); });
 
 // Links: ?room=CODE joins straight away. After a reload, the host gets the same room back.
 const invited = cleanCode(query.get('room'));
+sessionStorage.removeItem('again'); // it loaded, so a later miss may reload once more
 if (query.has('bot')) { game.bot = testBot; game.lag = +query.get('lag') || 0; game.loss = +query.get('loss') || 0; window.game = game; }
-if (invited.length === 5) { $('code').value = invited; busy(() => sessionStorage.hosting === invited ? game.startHosting(invited) : game.joinRoom(invited), 'Joining…'); }
+if (invited.length === 5) { $('code').value = invited; busy(async () => { await (sessionStorage.hosting === invited ? game.startHosting(invited) : game.joinRoom(invited)); wear(myHat()); }, 'Joining…'); }
 refresh();

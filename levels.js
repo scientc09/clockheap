@@ -79,7 +79,7 @@ const PIECES = {
 	},
 	drop(c, d) { // hop down
 		const X = c.X, top = c.b; c.floor(c.x, X); c.cog(X + 1.2, c.b + 1.6); c.b = n2(c.b - d); c.start = X; c.x = X + 2;
-		return { front: function* (t) { yield* t.go(X + 5.6); yield* t.until(() => t.P().support !== -1); }, back: function* (t) { yield* t.until(() => t.O().y < top - 0.8); yield* t.go(X + 2.5); yield* t.until(() => t.P().support !== -1); } };
+		return { front: function* (t) { while (t.P().x < X + 4 || t.P().support === -1) yield { move: t.toward(X + 5.6) }; }, back: function* (t) { yield* t.until(() => t.O().y < top - 0.8); while (t.P().x < X + 1.4 || t.P().support === -1) yield { move: t.toward(X + 2.5) }; } };
 	},
 	end(c, high) { // the mainspring and the door
 		const X = c.X, b = c.b; c.floor(c.x, X + 9); c.add(`item ${n2(X + 0.7)} ${n2(b + (high ? 3.2 : 0.2))} 0.6 0.6`, `exit ${n2(X + 5)} ${n2(b)} 1.5 2.2`); if (c.dark) plate(c, X + 3.2, 'light'); c.right = X + 9;
@@ -88,7 +88,8 @@ const PIECES = {
 	},
 };
 const HINT = { step: 'Give your friend a boost. They send the lift down.', sling: 'Throw one up. Then jump twice on the tight band.', well: 'One stays up and stands firm. One goes down for the lever.', doors: 'Hold the door. Then they hold it for you.', bridge: 'Your pad is their floor.', toss: 'Throw your friend over. They lay the bridge.',
-	seesaw: 'Jump onto one end. Your friend flies off the other.', lift: 'You run their lift. They run yours.', lanes: 'One above, one below. Open each other’s way.', sweep: 'Jump the brush when it comes at you.', stones: 'One hop at a time. Leave room for two.', ferry: 'It leaves when you are both aboard.', pins: 'Mind the pins.', drop: 'Down you go.', swap: 'One lever, two doors. Push it back the other way to open the second.', boing: 'Bounce on the jelly together. Two go much higher than one.', sticky: 'Nobody can run or jump in gum. Throw a friend over it.', rush: 'Everybody on the pad. Then run together!', belt: 'Somebody turns the belt round. Somebody rides it.' };
+	seesaw: 'Jump onto one end. Your friend flies off the other.', lift: 'You run their lift. They run yours.', lanes: 'One above, one below. Open each other’s way.', sweep: 'Jump the brush when it comes at you.', stones: 'One hop at a time. Leave room for two.', ferry: 'It leaves when you are both aboard.', pins: 'Mind the pins.', drop: 'Down you go.', swap: 'One lever, two doors. Push it back the other way to open the second.', boing: 'Bounce on the jelly together. Two go much higher than one.', sticky: 'Nobody can run or jump in gum. Throw a friend over it.', rush: 'Everybody on the pad. Then run together!', belt: 'Somebody turns the belt round. Somebody rides it.',
+	carry: 'This floor only holds one kind of you. Carry the other on your head.', veil: 'One kind of you walks right through. The lever turns it round.', fan: 'Somebody on the pad, and the wind blows. Fly up!', chase: 'The dust bunny is coming! Run, all of you!' };
 
 // ---- Three to ten friends. The same level names and themes, but every piece is built for exactly N toys:
 // chains of doors that each keep somebody behind, pads that need several bodies, towers of three, launches for a whole row.
@@ -266,6 +267,44 @@ Object.assign(GROUP, {
 			else { yield* t.go(X - 0.3); yield* t.until(() => t.turned(name)); yield* t.go(P + 0.4); }
 		};
 	},
+	// Stars and moons. The front of the order carries, or goes through, first
+	carry(c, N, g) { // a floor for one team only: take a friend on your head
+		const X = c.X, E = X + g, b = c.b, team = N % 2 ? 0 : c.turn ^= 1, spot = k => E + 0.9 + 0.95 * Math.max(0, k); c.floor(c.x, X); c.add(`tint ${c.name('tint')} ${n2(X)} ${n2(b - 0.5)} ${g} 0.5 ${team}`); c.cog(X + g / 2, b + 2.5); c.start = E; c.x = n2(E + 0.95 * N + 0.9);
+		return Object.assign(function* (t, q) {
+			const mate = t.order[q ^ 1];
+			if (q % 2 === 0) { yield* t.until(() => !q || t.p(q - 1).x > E + 0.5 && t.p(q - 1).support === 0); yield* t.go(X - 0.5); if (q + 1 < N) while (t.all()[mate].support !== 32 + t.me || Math.abs(t.all()[mate].x - t.P().x) > 0.2 || Math.abs(t.all()[mate].vx) > 0.05) yield { move: t.toward(X - 0.5) }; yield* t.go(spot(N - 2 - q)); if (q + 1 < N) yield* t.until(() => t.p(q + 1).support === 0); }
+			else { yield* t.until(() => t.still(mate, X - 0.5)); yield* t.mount(mate); while (!t.still(mate, spot(N - 1 - q))) yield { move: 0 }; yield* t.go(spot(N - q)); }
+		}, { order: [...Array(N).keys()].map(i => team ? i ^ 1 : i) });
+	},
+	veil(c, N) { // a wall for one team only
+		const X = c.X, b = c.b, team = c.turn ^= 1, slots = [...Array(N).keys()], order = [...slots.filter(i => i % 2 !== team), ...slots.filter(i => i % 2 === team)], P = slots.filter(i => i % 2 !== team).length, V = X + 0.4, L = V + 0.6 + room(P) + 0.7, name = c.name('tint');
+		c.add(`tint ${name} ${n2(V)} ${n2(b)} 0.6 4.6 ${team}`); lever(c, L, name); c.cog(L - 0.4, b + 2.5); c.x = n2(L + 1 + 0.95 * P); c.floor(c.start, c.x);
+		return Object.assign(function* (t, q) {
+			const crew = t.order.slice(0, P), ahead = () => crew.filter(i => t.all()[i].x > t.P().x).length; let through = false;
+			while (q < P && !t.pulled(name)) { through ||= crew.every(i => t.all()[i].x > V + 1); yield { move: t.toward(through ? L + 0.5 + 0.95 * (P - 1 - ahead()) : V + 0.1 + room(P) - 0.85 * ahead()) }; }
+			yield* t.until(() => t.pulled(name));
+		}, { order });
+	},
+	fan(c, N, h) { // half of you hold the wind on; up there a lever keeps it blowing
+		const X = c.X, a = Math.floor(N / 2), f = N - a, b = c.b, F = X + 0.4, W = X + 3, name = c.name('fan'), pad = X - 0.4 - 0.95 * f - room(a), top = n2(b + h);
+		c.add(`fan ${name} ${n2(F)} ${n2(b)} 2.4 ${n2(h + 1.5)}`); heavy(c, pad, a, name); c.floor(c.x, W); c.b = top; lever(c, W + 2.4, name); c.cog(F + 1.2, top + 2); c.start = W; c.x = W + 3.4;
+		return function* (t, q) {
+			if (q >= f) { yield* t.go(pad + room(a) - 0.5 - 0.85 * (q - f)); yield* t.until(() => t.pulled(name)); }
+			yield* convoy(t, q, { line: W + 0.2, wait: X - 0.4, land: W + 0.8, *cross() { while (t.P().x < W + 0.2 || t.P().support !== 0) yield { move: t.toward(t.P().y > top + 0.15 || t.P().x > W ? W + 0.8 : F + 1.2) }; yield* t.go(q ? W + 0.8 : W + 2.9); } });
+		};
+	},
+	chase(c, N, n, speed) { // run from the dust bunny; every door waits for everybody
+		const X = c.X, b = c.b, from = c.x, wide = room(N), stages = [], late = n2((wide + 1.6) / 7 + 0.5); let s = X;
+		for (let k = 0; k < n; ++k) { const name = c.name('door'), pad = s + 4.8; c.add(`hazard ${n2(s + 1.6)} ${n2(b)} 1.4 0.35`, `gate ${name} ${n2(pad + wide + 0.4)} ${n2(b)} 0.6 4.6 0 -4.6 14 ${late}`); heavy(c, pad, N, name); stages.push({ name, pin: s + 1.6, pad }); s = pad + wide + 1.2; }
+		const L = s + 0.8, last = stages.at(-1); lever(c, L, last.name); c.add(`chase ${n2(from - 1.5)} ${n2(last.pad - 0.5)} ${n2(X + 0.3)} ${speed}`); c.cog(X + 2.3, b + 2.6); c.x = n2(L + 0.9 + 0.95 * (N - 1)); c.floor(c.start, c.x);
+		return function* (t, q) {
+			const all = () => t.all().slice(0, N), rank = () => all().map((p, i) => i).sort((i, j) => all()[j].x - all()[i].x); // online, friends may not agree on the order until everybody stands still
+			for (let calm = 0; calm < 16 || rank()[0] !== t.me;) { if (all().some(p => p.x > X + 0.3)) break; calm = all().every(p => p.support !== -1 && Math.abs(p.vx) < 0.1 && p.x > X - 1 - 0.85 * (N - 1)) ? calm + 1 : 0; yield { move: calm ? 0 : t.toward(X - 0.5 - 0.85 * q) }; }
+			t.order = rank(); t.p = k => t.all()[t.order[k]]; q = t.order.indexOf(t.me);
+			for (const { name, pin, pad } of stages) { yield* t.hop(pin - 0.8, pad + wide - 0.5 - 0.85 * q); yield* t.until(() => t.full(name) || t.pulled(name) || t.p(0).x > pad + wide + 1); }
+			yield* t.go(L + 0.4 + 0.95 * (N - 1 - q));
+		};
+	},
 });
 const GROUP_HINT = { ...HINT, doors: 'Leave somebody at every door. The last one pulls the lever.', bridge: 'Everybody on the pad. One runs.', toss: 'Throw enough friends over to hold the far pad.', step: 'One goes up first. The lever raises the stairs.', sling: 'Throw one up. Then jump twice on the tight band.', well: 'One goes down. Everybody else stands firm.', seesaw: 'Line up on the long end. One jumps on the short end.', lift: 'Two crews. Each runs the lift for the other.', lanes: 'Half above, half below.', stones: 'One at a time. Make room for the next.', ferry: 'It leaves when the last one is aboard.' };
 
@@ -296,13 +335,17 @@ export const CHAPTERS = [
 	{ name: 'Bubblegum Pop', line: 'Bounce together. Do not get stuck.', levels: [
 		['Sugar Rush', 'boing3.8 rush8'], ['Sticky Shoes', 'sticky4.4 pins1'], ['Jelly Belly', 'boing4 drop4 boing4.2'], ['Gum Tree', 'sticky4.8 boing4'], ['Cotton Candy', 'stones2,2.7 sticky5 rush9', '*'], ['Double Bubble', 'boing4.2 boing4.2 drop5 drop3.4'], ['Chew On This', 'sticky5 sweep2,3 sticky5'], ['Gumball Run', 'rush10 boing4.2 toss6.5'], ['Lollipop Lane', 'pins3,2.7 boing4.4 sticky5 drop5.9'],
 		['Taffy Pull', 'sticky5 lift4 sticky5 drop4', '*'], ['Soda Pop', 'seesaw3.8 boing4.4 toss7 drop4'], ['Jawbreaker', 'sweep2,2.8 sticky5.2 rush11 boing4.4'], ['Candy Factory', 'belt8 boing4.4 swap sticky5'], ['Bounce House', 'boing4.4 boing4.4 toss7 boing4.4 drop5 drop5', '*'], ['Sprinkles', 'stones4,2.8 sticky5.2 boing4.4 pins3,2.8'], ['Sugar Crash', 'rush11 sticky5.2 toss7 sweep2,2.7 boing4.4'], ['Pink Lemonade', 'boing4.4 lanes2 sticky5.2 seesaw3.8 toss7', '*'], ['The Big Bubble', 'sticky5.2 boing4.4 rush11 swap boing4.4 toss7 sweep2,2.7 sticky5.2', '*']] },
+	{ name: 'The Funfair', line: 'Some of you are stars, some are moons. Do not wake the dust bunny.', levels: [
+		['Star and Moon', 'carry9 veil'], ['Ghost Wall', 'veil veil step2.7'], ['Hot Air', 'fan5 carry9 drop5'], ['The Dust Bunny', 'chase1,3.6 veil'], ['Piggyback', 'carry10 pins2 carry10', '*'], ['Fan Club', 'fan5.5 fan5.5 drop5.5 drop5'], ['Run, Bunny, Run', 'chase2,4 fan5.5 drop5'], ['Ring Toss', 'toss7 veil carry10 veil'], ['Hall of Mirrors', 'veil lanes2 veil carry10'],
+		['Balloon Ride', 'fan6 toss7 fan6 drop5.5 drop5.5', '*'], ['Carousel', 'swap carry11 belt8 veil'], ['Hare and Tortoise', 'chase2,4.4 sweep2,2.9 carry11 rush11'], ['Tightrope', 'step3.3 carry12 stones3,2.8 carry12'], ['High Striker', 'seesaw3.8 fan6 boing4.4 drop5 drop5', '*'], ['Tunnel of Love', 'veil carry11 veil lift4.4 carry11'], ['Ghost Train', 'chase3,4.4 veil fan6 toss7'],
+		['Big Dipper', 'fan6 seesaw3.8 carry12 drop5 drop4.5 chase2,4.6', '*'], ['The Last Ride', 'carry12 veil fan6 swap boing4.4 toss7 drop5 drop5 veil chase3,4.8', '*']] },
 ];
 
 // Turns a level into a room file and the moves that finish it
 export function build(chapter, [name, plan, high], N = 2) {
 	const wide = N > 2 ? 3.3 + 0.85 * N : 5;
 	const list = [...plan.split(' '), 'end'], wells = plan.includes('well'), lines = [], spots = [], acts = [], hints = []; let ids = 0, tallest = 0;
-	const c = { x: 0, b: 0, low: wells ? -8 : -4, band: !!chapter.ribbon, dark: !!chapter.dark, start: 0, right: 0,
+	const c = { x: 0, b: 0, turn: 1, low: wells ? -8 : -4, band: !!chapter.ribbon, dark: !!chapter.dark, start: 0, right: 0,
 		add: (...l) => lines.push(...l), name: s => s + ++ids, cog: (x, y) => spots.push([n2(x), n2(y)]),
 		floor(from, to) { this.add(`terrain ${n2(this.start)} ${this.low} ${n2(to - this.start)} ${n2(this.b - this.low)}`); this.start = to; } };
 	list.forEach((word, n) => {
@@ -313,24 +356,36 @@ export function build(chapter, [name, plan, high], N = 2) {
 		if (n) c.add(`flag ${n2(from)} ${n2(b)} ${n2(wide)} 3`);
 		if (c.dark && (N > 2 || kind !== 'doors' && kind !== 'bridge' && kind !== 'lift')) plate(c, from + 1.8, 'light');
 		const given = kind === 'end' ? [high] : args;
-		if (N > 2 || !PIECES[kind]) { acts.push({ from, wide, act: GROUP[kind](c, N, ...given) }); if (GROUP_HINT[kind]) hints.push(acts.at(-1).tip = kind === 'step' && args[0] > 2.75 ? 'Stack three high. The middle one throws.' : GROUP_HINT[kind]); }
+		if (N > 2 || !PIECES[kind]) { const act = GROUP[kind](c, N, ...given); acts.push({ from, wide, act, order: act.order }); if (GROUP_HINT[kind]) hints.push(acts.at(-1).tip = kind === 'step' && args[0] > 2.75 ? 'Stack three high. The middle one throws.' : GROUP_HINT[kind]); }
 		else { acts.push({ from, ...PIECES[kind](c, ...given) }); if (HINT[kind]) hints.push(acts.at(-1).tip = HINT[kind]); }
 	});
 	const pick = spots.length >= 3 ? [0, Math.floor(spots.length / 2), spots.length - 1].map(i => spots[i]) : [...spots, ...[[2.7, 2.5], [n2(c.X + 3), n2(c.b + 2.5)]]].slice(0, 3);
 	while (pick.length < 3) pick.push([n2(c.X - 2.3), n2(c.b + 2.5)]);
-	const moves = l => /^(platform|gate|belt|jelly|gum) /.test(l); lines.sort((p, q) => moves(q) - moves(p)); // pads name the things they move
+	const moves = l => /^(platform|gate|belt|jelly|gum|tint|fan) /.test(l); lines.sort((p, q) => moves(q) - moves(p)); // pads name the things they move
 	const text = [`name ${name}`, `bounds 0 ${c.low} ${n2(c.right)} ${n2(tallest + 13 - c.low)}`, chapter.ribbon ? `ribbon ${chapter.ribbon}` : '', chapter.dark ? 'dark' : '',
 		...Array.from({ length: Math.max(N, 2) }, (_, i) => `spawn ${n2(0.7 + 0.85 * i)} 0`), ...lines, ...pick.map(p => `cog ${p.join(' ')}`)].filter(Boolean).join('\n') + '\n';
 	return { name, text, acts, tip: hints[0] };
 }
+// Surprise levels: a number is a whole level. 1000 + 3 * seed + how long it is (0 quick, 1 big, 2 wild)
+export const MIX = 1000, mixOf = (seed, long) => MIX + seed * 3 + long, isMix = n => Number.isInteger(n) && n >= MIX && n < 1e8;
+const POOLS = [['step2.7', 'step3.2', 'rush10', 'toss6.5', 'sweep2,3', 'pins2,2.7', 'stones3,2.7', 'seesaw3.8', 'doors', 'bridge7', 'lift4', 'lanes2', 'belt7', 'swap', 'boing4.2', 'sticky5', 'carry10', 'veil', 'fan5.5', 'chase2,4', 'ferry5'],
+	['sling3.1', 'well3.6', 'pins2', 'sweep1,3.4', 'stones2,2.6', 'ferry4', 'sling3', 'well3.8'], ['pins2,2.7', 'sweep2,3', 'stones3,2.7', 'bridge7', 'step2.7', 'step3.1', 'toss6', 'rush10', 'lift4', 'doors']];
+const FIRST_WORD = 'Wobbly Sleepy Dizzy Secret Sparkly Grumpy Velvet Tiny Upside-Down Moonlit Bouncy Lost Golden Sneaky Fluffy Crooked Paper Midnight Marmalade Whistling'.split(' '), LAST_WORD = 'Teacup Pancake Staircase Umbrella Toybox Cupcake Carousel Pillow Lantern Marble Pocket Biscuit Balloon Postbox Dumpling Mitten Button Kettle Parade Pudding'.split(' ');
+function mix(n) {
+	const long = (n - MIX) % 3; let h = Math.floor((n - MIX) / 3) * 7919 + long * 104729 + 13; const roll = k => { h = Math.imul(h ^ h >>> 15, 2246822519) + 3266489917 | 0; h = Math.imul(h ^ h >>> 13, 3266489917); return ((h ^ h >>> 16) >>> 0) % k; };
+	const chapter = roll(8), pool = [...POOLS[chapter === 1 ? 1 : chapter === 3 ? 2 : 0]], plan = [], up = { step: 1, seesaw: 1, lift: 1, boing: 1, fan: 1, sling: 1, sticky: 0.3 }; let b = 0;
+	while (plan.length < [2, 4, 6][long]) { const [word] = pool.splice(roll(pool.length), 1), [, kind, size] = word.match(/^([a-z]+)([\d.]*)/); plan.push(word); if (up[kind]) b += up[kind] * size; if (b > 7) { plan.push('drop5.5'); b -= 5.5; } }
+	return { chapter, name: `${FIRST_WORD[roll(20)]} ${LAST_WORD[roll(20)]}`, level: [, plan.join(' '), roll(3) ? undefined : '*'] };
+}
+export const levelOf = n => LEVELS[n] ?? (isMix(n) ? mix(n) : undefined);
 // The version of a level for N friends
-export const forGroup = (n, N) => { let k = n; const ch = CHAPTERS.find(h => k < h.levels.length || (k -= h.levels.length, false)), l = ch.levels[k]; return l.file && N < 3 ? HAND[l.file] : build(ch, l.group ?? l, N); };
+export const forGroup = (n, N) => { if (isMix(n)) { const m = mix(n); return build(CHAPTERS[m.chapter], [m.name, ...m.level.slice(1)], N); } let k = n; const ch = CHAPTERS.find(h => k < h.levels.length || (k -= h.levels.length, false)), l = ch.levels[k]; return l.file && N < 3 ? HAND[l.file] : build(ch, l.group ?? l, N); };
 export const LEVELS = CHAPTERS.flatMap((ch, chapter) => ch.levels.map((l, k) => ({ chapter, first: k === 0, name: (l.group ?? l)[0] })));
 
 // Both toys: gather, see who is ahead, play the piece, go on
 export function* playLevel(t, acts) {
-	for (const { from, wide, act, front, back } of acts) {
-		if (act) { yield* playGroup(t, [{ from, wide, act }], 2); continue; }
+	for (const { from, wide, act, order, front, back } of acts) {
+		if (act) { yield* playGroup(t, [{ from, wide, act, order }], 2); continue; }
 		const ahead = () => t.P().x > t.O().x, here = p => p.x > from && p.support !== -1;
 		const left = () => t.O().inExit || t.O().x > from + 4.4 || Math.abs(t.O().y - t.P().y) > 0.5 && t.O().x > from + 2.6; // online, a friend may already be on the way
 		while (!(t.at > 20 && left()) && !(here(t.O()) && here(t.P()) && Math.abs(t.P().x - from - (ahead() ? 3.6 : 1.8)) < 0.2 && Math.abs(t.O().x - from - (ahead() ? 1.8 : 3.6)) < 0.2 && Math.abs(t.P().vx) + Math.abs(t.O().vx) < 0.1)) { t.at = Math.abs(t.P().x - from - (ahead() ? 3.6 : 1.8)) < 0.2 || Math.abs(t.P().x - from - 1.8) < 0.2 ? (t.at || 0) + 1 : 0; yield { move: t.toward(from + (ahead() ? 3.6 : 1.8)) }; }
@@ -342,12 +397,12 @@ export function* playLevel(t, acts) {
 // The same for a group. Order: 0 is the one in front.
 export function* playGroup(t, acts, N) {
 	t.n = N; t.at = 0;
-	for (const { from, wide, act } of acts) {
-		const xs = () => t.all().map((p, i) => ({ i, x: p.x })).slice(0, N).sort((a, b) => b.x - a.x).map(p => p.i), rank = t.band() ? () => [...Array(N).keys()].reverse() : xs, spot = q => from + wide - 1.4 - 0.85 * q; // tied toys line up in the order of the band
+	for (const { from, wide, act, order } of acts) {
+		const xs = () => t.all().map((p, i) => ({ i, x: p.x })).slice(0, N).sort((a, b) => b.x - a.x).map(p => p.i), rank = order ? () => order : t.band() ? () => [...Array(N).keys()].reverse() : xs, spot = q => from + wide - 1.4 - 0.85 * q; // tied toys line up in the order of the band
 		for (let calm = 0, wait = 0, mine = 0; calm < 8;) {
 			const o = rank(), x = spot(o.indexOf(t.me)), move = t.toward(x), p = t.P(); calm = o.every((i, q) => Math.abs(t.all()[i].x - spot(q)) < 0.25 && t.all()[i].support !== -1 && Math.abs(t.all()[i].vx) < 0.1) ? calm + 1 : 0;
-			const stuck = t.band() && p.support !== -1 && Math.abs(p.x - x) > 0.25 && t.all().some((q, i) => i !== t.me && q.present && Math.abs(q.y - p.y) < 0.5 && (q.x - p.x) * move > 0 && (q.x - p.x) * move < 0.8);
-			mine = Math.abs(p.x - x) < 0.25 && p.support !== -1 ? mine + 1 : 0; if (mine > 20 && t.all().some((q, i) => i !== t.me && q.present && q.x > from + wide - 0.8)) break; // online, a friend may already be on the way
+			const stuck = (t.band() || order) && p.support !== -1 && Math.abs(p.x - x) > 0.25 && t.all().some((q, i) => i !== t.me && q.present && Math.abs(q.y - p.y) < 0.5 && (q.x - p.x) * move > 0 && (q.x - p.x) * move < 0.8);
+			mine = Math.abs(p.x - x) < 0.25 && p.support !== -1 ? mine + 1 : 0; if (mine > 20 && t.all().some((q, i) => i !== t.me && q.present && q.x > from + wide - 0.8) || mine > 180 && t.all().slice(0, N).every(q => q.support !== -1 && q.x > spot(N))) break; // online, a friend may already be on the way
 			wait = stuck ? wait + 1 : 0; yield { move, jump: wait > 20 + 7 * t.me && !(wait = 0) };
 		}
 		t.order = rank(); t.p = q => t.all()[t.order[q]];
