@@ -51,7 +51,8 @@
 </section>
 
 <div id="top" hidden><b id="title"></b><span id="tip"></span><span id="score"></span><div id="goal" hidden><span id="goalmedal"></span><span id="goalwords"></span><span id="goalbar" class="bar"></span></div></div>
-<div id="corner" hidden><button id="retry" title="Restart from the last flag (R)">Restart</button><button id="tune" title="Music (N)">Music on</button><button id="mute" title="Sound (M)">Sound on</button><button id="menu" title="Choose another level">Levels</button></div>
+<div id="corner" hidden><button id="retry" title="Restart from the last flag (R)">Restart</button><button id="hold" title="Pause (P)">Pause</button></div>
+<button id="gear" aria-label="Settings" title="Settings" hidden></button>
 <div id="touch" hidden><button data-key="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M16 5v14L5 12z"/></svg></button><button data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><button data-key="act" aria-label="Throw, flip a lever or high five">✋</button><button data-key="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M5 16h14L12 5z"/></svg></button></div>
 <div id="says" hidden><button data-k="0"><i>1&nbsp;</i>Jump!</button><button data-k="1"><i>2&nbsp;</i>Wait</button><button data-k="2"><i>3&nbsp;</i>Here</button><button data-k="3"><i>4&nbsp;</i>♥</button></div>
 <div id="chapter" hidden></div>
@@ -63,6 +64,18 @@
 	<div id="nextbar" class="bar"></div>
 	<div id="onward"><button id="again">Play it again</button><button id="next" class="big">Next</button></div>
 </section>
+<section id="paused" class="card" hidden aria-labelledby="pausename">
+	<h1 id="pausename">Paused</h1><p id="pauseline"></p>
+	<button id="resume" class="big">Keep playing</button>
+	<div id="settings">
+		<label for="musicvol">Music</label><input id="musicvol" type="range" min="0" max="100" step="5"><output id="musicout"></output>
+		<label for="soundvol">Sounds</label><input id="soundvol" type="range" min="0" max="100" step="5"><output id="soundout"></output>
+		<label for="shaking">Shake and buzz</label><input id="shaking" type="checkbox">
+	</div>
+	<div id="leaving"><button id="retry2">Restart level</button><button id="menu">Choose a level</button></div>
+	<p id="keysline">Move <kbd>A</kbd> <kbd>D</kbd> &nbsp; Jump <kbd>Space</kbd> &nbsp; Throw <kbd>E</kbd> &nbsp; Pause <kbd>P</kbd></p>
+</section>
+<div id="count" aria-live="assertive" hidden></div>
 <p id="banner" role="status" hidden></p>
 <div id="curtain" aria-hidden="true"><i></i><i></i><i></i><b><svg viewBox="-50 -50 100 100"><g><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(0)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(45)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(90)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(135)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(180)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(225)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(270)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(315)"/><circle r="37"/></g><circle class="hub" r="15"/></svg></b></div>
 </body>

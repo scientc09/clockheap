@@ -1,4 +1,4 @@
-import { FIRST, Game, REST, TOYS, cleanCode } from './net.js';
+import { COUNT, FIRST, Game, REST, TOYS, cleanCode } from './net.js';
 import { AWARDS } from './awards.js';
 import { HATS, drawHat } from './hats.js';
 import { COLOURS, NAMES, Preview, View, builtIn, drawToy } from './view.js';
@@ -8,31 +8,36 @@ const $ = id => document.getElementById(id), names = LEVELS.map(l => l.name);
 const query = new URLSearchParams(location.search);
 
 // ---- Sound
-let audio, tune, far, muted = localStorage.muted === '1', quiet = localStorage.quiet === '1';
+let audio, tune, far, fx;
+// Loudness from 0 to 1, kept in this browser. The keys M and N switch between off and the last loudness
+const level = { sound: +(localStorage.sound ?? (localStorage.muted === '1' ? 0 : 1)), music: +(localStorage.music ?? (localStorage.quiet === '1' ? 0 : 0.7)) }, before = { sound: level.sound || 1, music: level.music || 0.7 };
 const sounds = {};
 async function wake() {
 	if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
-	audio = new AudioContext();
-	const out = audio.createGain(); out.gain.value = muted ? 0 : 1; out.connect(audio.destination); audio.out = out;
+	audio = new AudioContext(); fx = audio.createGain(); fx.connect(audio.destination); fx.gain.value = level.sound;
 	await Promise.all(['jump', 'land', 'click', 'item', 'door', 'restart', 'raft', 'clear', 'music'].map(async n => { try { sounds[n] = await audio.decodeAudioData(await (await fetch(`sounds/${n}.m4a`)).arrayBuffer()); } catch { /* plays without it */ } }));
 	if (!sounds.music) return;
-	tune = audio.createGain(); tune.gain.value = 0; far = audio.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 700; tune.connect(far).connect(out); hush(); mood();
+	tune = audio.createGain(); tune.gain.value = 0; far = audio.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 700; tune.connect(far).connect(audio.destination); loudness(); mood();
 	const again = () => { const m = audio.createBufferSource(); m.buffer = sounds.music; m.connect(tune); m.onended = () => setTimeout(again, 20000); m.start(); }; // a rest between plays keeps it welcome
 	again();
 }
-function hush() { tune?.gain.setTargetAtTime(quiet ? 0 : 0.3, audio.currentTime, 1); }
-// In menus the music sounds as if it plays in the next room; in a level it opens up
-function mood() { far?.frequency.setTargetAtTime(game.phase === 'playing' ? 16000 : game.phase === 'cleared' ? 1500 : 900, audio.currentTime, 0.35); }
-function music() { quiet = !quiet; localStorage.quiet = quiet ? '1' : '0'; hush(); $('tune').textContent = quiet ? 'Music off' : 'Music on'; $('tune').classList.toggle('off', quiet); }
-$('tune').textContent = quiet ? 'Music off' : 'Music on'; $('tune').classList.toggle('off', quiet);
+function loudness() {
+	for (const k of ['music', 'sound']) { const v = Math.round(level[k] * 100); $(k + 'vol').value = v; $(k + 'vol').style.setProperty('--v', v + '%'); $(k + 'out').textContent = v ? v : 'Off'; }
+	if (!audio) return; fx.gain.setTargetAtTime(level.sound, audio.currentTime, 0.03); tune?.gain.setTargetAtTime(level.music * 0.43, audio.currentTime, 0.25);
+}
+function setLevel(k, v) { level[k] = v; if (v) before[k] = v; localStorage[k] = v; loudness(); }
+const flip = k => setLevel(k, level[k] ? 0 : before[k]);
+for (const k of ['music', 'sound']) { $(k + 'vol').oninput = e => setLevel(k, e.target.value / 100); }
+$('soundvol').onchange = () => play('item', 0.8);
+loudness();
+// In menus and in a pause the music sounds as if it plays in the next room; in a level it opens up
+function mood() { far?.frequency.setTargetAtTime(game.phase === 'playing' ? game.paused < 0 ? 16000 : 500 : game.phase === 'cleared' ? 1500 : 900, audio.currentTime, 0.35); }
 function play(name, loud = 1, pitch = 1) {
-	if (!sounds[name] || muted) return;
+	if (!sounds[name] || !level.sound) return;
 	const s = audio.createBufferSource(), g = audio.createGain();
 	s.buffer = sounds[name]; s.playbackRate.value = pitch * (0.95 + Math.random() * 0.1); g.gain.value = 0.4 * loud;
-	s.connect(g).connect(audio.out); s.start();
+	s.connect(g).connect(fx); s.start();
 }
-function mute() { muted = !muted; localStorage.muted = muted ? '1' : '0'; if (audio) audio.out.gain.value = muted ? 0 : 1; $('mute').textContent = muted ? 'Sound off' : 'Sound on'; $('mute').classList.toggle('off', muted); }
-$('mute').textContent = muted ? 'Sound off' : 'Sound on'; $('mute').classList.toggle('off', muted);
 addEventListener('pointerdown', wake); addEventListener('keydown', wake);
 
 // ---- Keys, touch, controller
@@ -40,12 +45,13 @@ const down = new Set(); let jump = false, act = false;
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'jump', ArrowUp: 'jump', KeyW: 'jump', KeyE: 'act', KeyF: 'act' };
 addEventListener('keydown', e => {
 	if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return;
-	const inRoom = game.phase === 'playing' || game.phase === 'cleared', k = KEYS[e.code];
+	if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape')) { if (tuning) settings(false); else if (game.phase === 'playing') { e.preventDefault(); game.pause(game.paused < 0); } return; }
+	const inRoom = (game.phase === 'playing' && game.paused < 0) || game.phase === 'cleared', k = KEYS[e.code];
 	if (inRoom && k) { e.preventDefault(); if (k === 'jump' && !e.repeat) jump = true; if (k === 'act' && !e.repeat) act = true; down.add(k); }
 	if (!inRoom || e.repeat) return;
 	if (e.code === 'KeyR') game.restart(true);
-	if (e.code === 'KeyM') mute();
-	if (e.code === 'KeyN') music();
+	if (e.code === 'KeyM') flip('sound');
+	if (e.code === 'KeyN') flip('music');
 	if (/^Digit[1-4]$/.test(e.code)) game.say(+e.code[5] - 1);
 });
 addEventListener('keyup', e => down.delete(KEYS[e.code]));
@@ -66,7 +72,9 @@ for (const b of $('touch').children) {
 	b.addEventListener('contextmenu', e => e.preventDefault());
 }
 for (const b of $('says').querySelectorAll('[data-k]')) b.onclick = () => { game.say(+b.dataset.k); b.blur(); };
-let padJump = false, padAct = false;
+let padJump = false, padAct = false, padStart = false;
+// The start button of a controller
+function padPause() { const on = !![...(navigator.getGamepads?.() || [])].find(Boolean)?.buttons[9]?.pressed; if (on && !padStart && game.phase === 'playing') game.pause(game.paused < 0); padStart = on; }
 function keys() {
 	const pad = [...(navigator.getGamepads?.() || [])].find(Boolean), stick = pad?.axes[0] || 0, press = !!pad?.buttons[0]?.pressed, toss = !!pad?.buttons[2]?.pressed;
 	if (press && !padJump) jump = true;
@@ -94,8 +102,15 @@ $('join').onsubmit = e => { e.preventDefault(); const code = cleanCode($('code')
 $('copy').onclick = async () => { const link = location.origin + location.pathname + '?room=' + game.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Copied. Send it!'; } catch { prompt('Send this link to your friend', link); } setTimeout(() => $('copy').textContent = 'Copy invite link', 2500); };
 $('go').onclick = () => { if (game.host) after(() => game.start()); else { const s = game.seats[game.seat]; if (s) game.send(game.link, { t: 'ready', ready: !s.ready }); } };
 $('retry').onclick = e => { game.restart(true); e.target.blur(); };
-$('mute').onclick = e => { mute(); e.target.blur(); };
-$('tune').onclick = e => { music(); e.target.blur(); };
+$('retry2').onclick = () => game.restart(true);
+$('hold').onclick = e => { game.pause(true); e.target.blur(); };
+// The pause card is also the settings card on the title screen
+let tuning = false;
+function settings(on) { tuning = on; refresh(); if (on) $('musicvol').focus(); }
+$('gear').onclick = () => settings(true); $('resume').onclick = () => tuning ? settings(false) : game.pause(false);
+view.steady = localStorage.steady === '1'; $('shaking').checked = !view.steady; $('shaking').onchange = e => { view.steady = !e.target.checked; localStorage.steady = view.steady ? '1' : ''; if (!view.steady) { view.shake = 1; view.buzz(35); } };
+// A phone that is put away stops the clock for everybody
+document.addEventListener('visibilitychange', () => { if (document.hidden && game.phase === 'playing' && matchMedia('(pointer: coarse)').matches) game.pause(true); });
 $('menu').onclick = () => after(() => game.toMenu(isMix(game.room) ? -1 : LEVELS[game.room].chapter));
 $('next').onclick = () => after(() => game.next()); $('again').onclick = () => after(() => game.again());
 
@@ -267,7 +282,10 @@ function refresh() {
 	const p = game.phase, inRoom = p === 'playing' || p === 'cleared' || (p === 'lost');
 	$('home').hidden = p !== 'off'; $('lobby').hidden = p !== 'lobby'; $('pick').hidden = p !== 'menu'; if (p === 'menu') menu(); else menuKey = '';
 	$('top').hidden = $('corner').hidden = $('says').hidden = !inRoom; $('menu').hidden = !game.host;
-	const thumbs = inRoom && matchMedia('(pointer: coarse)').matches; $('touch').hidden = !thumbs; document.body.classList.toggle('thumbs', thumbs); document.body.classList.toggle('over', p === 'cleared'); frameUp();
+	const stopped = p === 'playing' && game.paused >= 0, asking = tuning || (stopped && !game.resumeAt), was = !$('paused').hidden; if (p !== 'off') tuning = false; $('gear').hidden = p !== 'off' || tuning; $('corner').hidden ||= p === 'cleared';
+	$('paused').hidden = !asking; $('paused').classList.toggle('tuning', tuning); $('pausename').textContent = tuning ? 'Settings' : 'Paused'; $('pauseline').hidden = $('leaving').hidden = tuning; $('resume').textContent = tuning ? 'Done' : 'Keep playing'; if (stopped) $('pauseline').textContent = game.paused === game.seat ? 'You stopped the clock for everybody.' : `${nameOf(game.seats[game.paused].skin)} stopped the clock.`;
+	if (asking && !was && !tuning) { play('door', 0.5, 0.8); $('resume').focus({ preventScroll: true }); } if (!stopped && refresh.stopped) jump = act = false; refresh.stopped = stopped; if (asking) $('home').hidden = true;
+	const thumbs = inRoom && matchMedia('(pointer: coarse)').matches; $('touch').hidden = !thumbs; document.body.classList.toggle('thumbs', thumbs); document.body.classList.toggle('over', p === 'cleared' || asking); frameUp();
 	$('title').textContent = isMix(game.room) ? levelOf(game.room).name : `${game.room + 1}  ${names[game.room]}`; tip();
 	const l = levelOf(game.room), opening = p === 'playing' && l.first && refresh.intro !== game.room;
 	if (p !== 'cleared') refresh.intro = p === 'playing' ? game.room : -1;
@@ -320,6 +338,8 @@ function refresh() {
 // ---- Clocks. The game runs with the screen; a worker keeps the host's room going when its tab is in the background.
 let last = performance.now();
 function advance() { const now = performance.now(), dt = Math.min((now - last) / 1000, 0.25); last = now; if (game.phase !== 'off') game.run(dt, keys); return dt; }
+// Three, two, one
+function countdown() { const left = game.phase === 'playing' && game.paused >= 0 && game.resumeAt ? Math.ceil((game.resumeAt - performance.now()) / COUNT * 3) : 0; if (left === countdown.old) return; countdown.old = left; $('count').hidden = left < 1; if (left > 0) { $('count').replaceChildren(make('b', '', left)); play('click', 0.9, 1.6 - left * 0.2); } }
 function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) { const n = cogsOf(s.cogs); if (n > (score.n ?? 0)) nudge($('score')); score.n = n; $('score').textContent = score.old = words; tip(); aim(s.total); } }
 // The medal you still have, and how long you have it for
 const nudge = x => x.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 380, delay: 420, easing: 'cubic-bezier(.2, 1.5, .4, 1)' });
@@ -348,7 +368,7 @@ function peek() {
 new ResizeObserver(frameUp).observe($('top')); addEventListener('resize', frameUp);
 // The hint for the puzzle you stand at, or else the next one
 function tip() { const acts = game.acts, x = game.sim.s.players[Math.max(0, game.seat)].x, at = acts ? acts.findLastIndex(a => a.from <= x) : 0, words = acts?.slice(Math.max(0, at)).find(a => a.tip)?.tip ?? game.tip ?? ''; if ($('tip').textContent !== words) $('tip').textContent = words; }
-(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); peek(); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result && !result.cued && performance.now() - result.at > REST - 320 && game.host) { result.cued = true; game.cue(); } if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
+(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); peek(); padPause(); countdown(); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result && !result.cued && performance.now() - result.at > REST - 320 && game.host) { result.cued = true; game.cue(); } if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
 new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)']))).onmessage = () => { if (document.hidden) advance(); };
 addEventListener('resize', () => { for (const q of shots.values()) { q.pic = null; q.drawn = -1; } });
 addEventListener('pagehide', () => { game.link?.close(); });

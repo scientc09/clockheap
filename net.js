@@ -6,9 +6,10 @@ import { LEVELS, forGroup, isMix, levelOf, mixOf } from './levels.js';
 import { AWARDS, Tally } from './awards.js';
 import { HATS } from './hats.js';
 
-export const VERSION = 4, TOYS = 16, MAX_PICS = 24;
+export const VERSION = 5, TOYS = 16, MAX_PICS = 24;
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O: easy to read out loud
 export const REST = 9000; // how long the results stay before the next level starts by itself
+export const COUNT = 1500; // three, two, one after a pause
 const PREFIX = 'clockheap-v1-';
 export const cleanCode = text => String(text || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
 const newCode = () => Array.from(crypto.getRandomValues(new Uint32Array(5)), n => LETTERS[n % LETTERS.length]).join('');
@@ -34,6 +35,7 @@ export class Game {
 		this.size = 2; const first = forGroup(0, 2); this.tip = first.tip; this.acts = first.acts; this.sim = new Sim(parseRoom(first.text));
 		this.party = 2; this.menu = { chapter: -1, likes: {} }; // how many are expected; what the picture menu shows and who likes what (seat -> card)
 		this.guests = []; this.pending = []; this.seq = 0; this.time = 0; this.clearedAt = 0;
+		this.paused = -1; this.resumeAt = 0; // who stopped the clock, and when it starts again
 		this.stats = { fixes: 0, sum: 0, most: 0 };
 		this.lag = 0; this.loss = 0; // for tests
 		this.from = this.sim.s.players.map(p => ({ x: p.x, y: p.y })); this.off = this.from.map(() => ({ x: 0, y: 0 })); this.travelFrom = [];
@@ -159,6 +161,7 @@ export class Game {
 		if (m.t === 'hat') this.setHat(c.seat, m.hat);
 		if (m.t === 'ready') this.setReady(c.seat, !!m.ready);
 		if (m.t === 'like') this.like(m.at, c.seat);
+		if (m.t === 'pause' && c.seat >= 0) this.pause(!!m.on, c.seat);
 		if (m.t === 'restart' && c.seat >= 0) this.restart(false);
 		if (m.t === 'say' && c.seat >= 0 && [0, 1, 2, 3].includes(m.k) && performance.now() - (c.said || 0) > 250) { c.said = performance.now(); this.spread(c.seat, m.k); }
 		if (m.t === 'in' && this.phase === 'playing' && m.a === this.sim.s.attempt && m.r === this.room && Array.isArray(m.c)) for (const k of m.c.slice(0, 10)) {
@@ -205,12 +208,13 @@ export class Game {
 	share() {
 		if (!this.host) return;
 		const seats = this.seats.map(({ taken, here, ready, skin, hat, deaths }) => ({ taken, here, ready, skin, hat, deaths }));
-		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, party: this.party, menu: this.menu, awards: this.awards, deaths: this.deaths, s: pack(this.sim.s) });
+		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, party: this.party, menu: this.menu, awards: this.awards, hold: this.hold(), deaths: this.deaths, s: pack(this.sim.s) });
 		this.changed();
 	}
 	setParty(n) { if (this.host && this.phase === 'lobby') { this.party = Math.max(2, Math.min(MAX, n)); this.share(); } }
 	canStart() { const here = this.seats.filter(s => s.here); return this.phase === 'lobby' && here.length > 1 && here.every((s, i) => s.ready || s === this.seats[0]); }
 	begin(room, phase) {
+		this.paused = -1; this.resumeAt = 0;
 		for (let i = 0; i < MAX; ++i) if (this.seats[i].taken && !this.seats[i].here) this.free(i);
 		if (phase === 'lobby') for (const s of this.seats) s.ready = false;
 		const now = phase; this.phase = 'lobby'; // friends who came mid-room sit down now
@@ -234,6 +238,23 @@ export class Game {
 	}
 	again() { if (this.host && this.phase === 'cleared') this.begin(this.room, 'playing'); }
 	next() { if (isMix(this.room)) this.toMenu(-1); else if (this.room + 1 < LEVELS.length) this.begin(this.room + 1, 'playing'); else this.toMenu(-1); }
+	// Anybody can stop the clock and anybody can start it again. It stands still for the whole room
+	pause(on, seat = this.seat) {
+		if (!this.host) { this.send(this.link, { t: 'pause', on }); return; }
+		if (this.phase !== 'playing' || seat < 0 || (on ? this.paused >= 0 && !this.resumeAt : this.paused < 0 || this.resumeAt)) return;
+		if (on) { this.paused = seat; this.resumeAt = 0; } else this.resumeAt = performance.now() + COUNT;
+		for (const c of this.guests) this.send(c, { t: 'pause', hold: this.hold() });
+		this.changed();
+	}
+	hold() { return [this.paused, this.resumeAt ? Math.max(1, Math.round(this.resumeAt - performance.now())) : 0]; } // who, and how many ms until it goes on
+	held() {
+		if (this.paused < 0) return false;
+		if (!this.resumeAt || performance.now() < this.resumeAt) return true;
+		this.paused = -1; this.resumeAt = 0; this.pending = []; this.snapTime = performance.now(); for (const c of this.guests) this.forget(c);
+		this.changed(); return false;
+	}
+	takeHold(q) { const [who, ms] = Array.isArray(q) ? q : [-1, 0]; this.paused = Number.isInteger(who) && this.seats[who] ? who : -1; this.resumeAt = this.paused >= 0 && ms > 0 ? performance.now() + Math.min(COUNT, ms) : 0; }
+	part() { return this.paused < 0 ? this.time / DT : 0; } // how far between two steps the picture is
 	// Everybody's curtain falls at the same moment
 	cue() { if (this.host) { this.curtain?.(); for (const c of this.guests) this.send(c, { t: 'cue' }); } }
 	toLobby() { if (this.host) this.begin(this.room, 'lobby'); }
@@ -241,6 +262,7 @@ export class Game {
 		if (!this.host) { this.send(this.link, { t: 'restart' }); return; }
 		if (this.phase !== 'playing' && !always) return;
 		if (dropAbsent && !always && this.here() !== this.size) { this.begin(this.room, 'playing'); return; } // somebody left: the version for those who stayed
+		if (this.paused >= 0 && !this.resumeAt) this.resumeAt = performance.now() + COUNT;
 		this.sim.restart(dropAbsent);
 		for (const c of this.guests) this.forget(c);
 		this.share();
@@ -261,6 +283,7 @@ export class Game {
 	// ---- Everybody else
 	fromHost(m) {
 		if (m.t === 'pic') this.takePic(this.link, m);
+		if (m.t === 'pause') { this.takeHold(m.hold); this.changed(); }
 		if (m.t === 'cue') this.curtain?.();
 		if (m.t === 'say' && Number.isInteger(m.i) && Number.isInteger(m.k)) this.heard?.(m.i, m.k);
 		if (m.t === 'lobby' && Array.isArray(m.seats) && m.seats.length === MAX && levelOf(m.room) && Number.isInteger(m.size) && m.size > 1 && m.size <= MAX) {
@@ -269,7 +292,7 @@ export class Game {
 			this.link.version = m.n;
 			if (m.room !== this.room || m.size !== this.size) this.load(m.room, m.size);
 			m.s = unpack(m.s);
-			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase; this.party = +m.party || 2; this.deaths = +m.deaths || 0; this.menu = m.menu?.likes ? m.menu : { chapter: -1, likes: {} };
+			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase; this.takeHold(m.hold); this.party = +m.party || 2; this.deaths = +m.deaths || 0; this.menu = m.menu?.likes ? m.menu : { chapter: -1, likes: {} };
 			this.menu.mixes = (Array.isArray(this.menu.mixes) ? this.menu.mixes : []).filter(isMix).slice(0, 4);
 			this.awards = (Array.isArray(m.awards) ? m.awards : []).filter(a => this.seats[a?.[0]] && AWARDS[a[1]]);
 			this.sim.s = m.s; this.snapTick = m.s.tick; this.snapTime = performance.now(); this.pending = [];
@@ -324,7 +347,7 @@ export class Game {
 	hostTick(keys) {
 		if (this.phase === 'cleared' && performance.now() - this.clearedAt > REST) this.next();
 		for (const c of this.guests) if (performance.now() - c.heard > 12000) this.gone(c);
-		if (this.phase !== 'playing') return;
+		if (this.phase !== 'playing' || this.held()) return;
 		const inputs = idle(), s = this.sim.s;
 		inputs[0] = this.bot ? this.bot(this.sim, 0) : keys();
 		for (const c of this.guests) if (c.seat >= 0) { inputs[c.seat] = this.nextInput(c); s.ack[c.seat] = c.last.seq; }
@@ -335,7 +358,7 @@ export class Game {
 	}
 	guestTick(keys) {
 		if (this.link && ++this.seq % 60 === 0) this.send(this.link, { t: 'alive' });
-		if (this.phase !== 'playing' || this.seat < 0) return;
+		if (this.phase !== 'playing' || this.held() || this.seat < 0) return;
 		const k = this.bot ? this.bot(this.sim, this.seat) : keys();
 		// Where the host's clock is right now, so a group jump is judged by when it was pressed
 		const command = { seq: this.seq, move: k.move, jump: k.jump, act: !!k.act, stamp: this.snapTick + Math.round((Math.min(500, performance.now() - this.snapTime) + this.trip()) / 1000 / DT) };

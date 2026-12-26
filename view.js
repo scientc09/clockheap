@@ -50,6 +50,8 @@ export class View {
 	}
 	burst(x, y, n, colours, up = 5) { if (this.bits.length < 220) for (let i = 0; i < n; ++i) this.bits.push({ x, y, vx: (Math.random() - 0.5) * 8, vy: Math.random() * up + 1, age: 0, life: 0.6 + Math.random() * 0.7, c: colours[i % colours.length], s: 0.08 + Math.random() * 0.1 }); }
 
+	// A short tap in the hand on phones that can
+	buzz(ms) { if (!this.steady && document.body.classList.contains('thumbs')) navigator.vibrate?.(ms); }
 	// Dust along the floor
 	puff(x, y, n) { if (!calm.matches && this.bits.length < 220) for (let i = 0; i < n; ++i) { const way = i % 2 ? 1 : -1; this.bits.push({ x: x + way * 0.2, y: y + 0.05, vx: way * (0.8 + Math.random() * 2.2), vy: 0.4 + Math.random() * 1.2, age: 0, life: 0.3 + Math.random() * 0.25, c: '#e9eeff', s: 0.09 + Math.random() * 0.12, dust: 1 }); } }
 	float(words, x, y) { this.words.push({ words, x, y, age: 0 }); }
@@ -67,17 +69,17 @@ export class View {
 			});
 			if (s.collected && !o.collected) { const a = o.item; this.play('item'); this.burst(a.x, a.y, 26, [BRASS, CREAM, CORAL], 7); }
 			if (s.active !== o.active) this.play('click');
-			m.r.cogs.forEach((k, n) => { if ((s.cogs & ~o.cogs) >> n & 1) { const have = [0, 1, 2].filter(b => s.cogs >> b & 1).length; this.play('item', 0.8, 0.9 + have * 0.15); this.burst(k.x + 0.3, k.y + 0.3, 18, [BRASS, '#ffd777', CREAM], 6); this.flies.push({ x: k.x + 0.3, y: k.y + 0.3, age: 0 }); this.float(`${have} of 3`, k.x + 0.3, k.y + 1); } });
+			m.r.cogs.forEach((k, n) => { if ((s.cogs & ~o.cogs) >> n & 1) { const have = [0, 1, 2].filter(b => s.cogs >> b & 1).length; this.play('item', 0.8, 0.9 + have * 0.15); this.buzz(15); this.burst(k.x + 0.3, k.y + 0.3, 18, [BRASS, '#ffd777', CREAM], 6); this.flies.push({ x: k.x + 0.3, y: k.y + 0.3, age: 0 }); this.float(`${have} of 3`, k.x + 0.3, k.y + 1); } });
 			if (s.throws > o.throws) { this.play('jump', 1, 0.75); s.players.forEach((p, i) => { if (p.thrown && !o.players[i].thrown) { this.toys[i].squash = 0.3; this.burst(p.x, p.y, 10, [CREAM, COLOURS[i]], 3); } }); }
 			if (s.launches > o.launches) { this.play('raft', 1, 1.3); s.players.forEach((p, i) => { if (p.vy > 14 && o.players[i].vy < 5) { this.toys[i].squash = 0.35; this.burst(p.x, p.y, 14, [CREAM, COLOURS[i]], 4); } }); }
 			if (s.slings > o.slings) { this.play('raft', 1, 1.5); s.players.forEach((p, i) => { if (p.vy > 13 && o.players[i].vy < 8) { this.toys[i].squash = 0.35; this.burst(p.x, p.y, 14, [CORAL, CREAM], 4); this.float('Boing!', p.x, p.y + 1.6); } }); }
-			if (s.fives > o.fives) { const hands = s.players.map((p, i) => ({ p, i })).filter(({ i }) => o.players[i].five > 0), a = hands[0]?.p ?? s.players[0]; this.play('item', 1, 1.25); this.burst(a.x, a.y + 1, 30, COLOURS, 7); this.float('High five!', a.x, a.y + 2.1); }
+			if (s.fives > o.fives) { const hands = s.players.map((p, i) => ({ p, i })).filter(({ i }) => o.players[i].five > 0), a = hands[0]?.p ?? s.players[0]; this.play('item', 1, 1.25); this.buzz(20); this.burst(a.x, a.y + 1, 30, COLOURS, 7); this.float('High five!', a.x, a.y + 2.1); }
 			if (s.raftLevel > o.raftLevel) this.play('raft');
 			s.chase.forEach((v, n) => { if (v && !o.chase[n]) { this.play('raft', 1, 0.55); const p = s.players.find(q => q.present) ?? s.players[0]; this.float('Run!', p.x, p.y + 2.2); } });
 			if (s.flag > o.flag) { const f = m.r.flags[s.flag - 1]; this.play('door'); this.burst(f.x + 0.4, f.y + 2, 24, COLOURS, 6); this.float('Checkpoint!', f.x + 0.5, f.y + 2.7); }
 		}
 		else if (o && o.room === this.game.room && s.attempt > o.attempt && this.game.phase === 'playing') { // everybody pops where they were, and pops up again at the flag
-			this.play('restart'); this.shake = 1;
+			this.play('restart'); this.shake = 1; this.buzz(35);
 			s.players.forEach((p, i) => { if (!p.present) return; const q = o.players[i]; this.burst(q.x, q.y + 0.5, 10, [COLOURS[i], CREAM], 5); this.puff(p.x, p.y, 5); this.toys[i].squash = 0.4; });
 		}
 		if (s.cleared && o && !o.cleared) { this.play('clear'); this.party = 1.8; for (const p of s.players) if (p.present) this.burst(m.r.exit.x + 0.7, m.r.exit.y + 1.5, 30, COLOURS, 9); }
@@ -121,7 +123,7 @@ export class View {
 		g.globalAlpha = 1;
 		each(3.1, 0.5, (n, x, up) => { const y = h * (0.1 + 0.8 * Math.abs(Math.sin(n * 7.7))) + up + Math.sin(still * 0.4 + n) * z * 0.3; this.glow(x, y, z * (0.12 + 0.1 * Math.abs(Math.sin(n * 3.3))), theme.edge, 0.5); }, still * 0.08); // dust in the light
 		// From here on: tiles, y up
-		this.shake = ease(this.shake, 0, dt, 9); const jolt = calm.matches || this.shake < 0.02 ? 0 : this.shake * 0.13 * z;
+		this.shake = ease(this.shake, 0, dt, 9); const jolt = calm.matches || this.steady || this.shake < 0.02 ? 0 : this.shake * 0.13 * z;
 		g.setTransform(z, 0, 0, -z, w / 2 - cam.x * z + Math.sin(this.clock * 71) * jolt, mid + cam.y * z + Math.cos(this.clock * 83) * jolt);
 		const box = (q, colour, round = 0) => { g.fillStyle = colour; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, round); g.fill(); };
 		const disc = (x, y, rx, colour, ry = rx) => { g.fillStyle = colour; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); };
@@ -257,7 +259,7 @@ export class View {
 		}
 		// Sweeping brushes: jump over
 		r.sweepers.forEach((_, n) => {
-			const q = m.sweeperBox(n, s.tick + game.time / DT);
+			const q = m.sweeperBox(n, s.tick + game.part());
 			if (!seen(q)) return;
 			const w0 = r.sweepers[n]; g.globalAlpha = 0.35; g.setLineDash([0.12, 0.2]); line(w0.box.x, w0.box.y + 0.03, w0.box.x + w0.dx + w0.box.w, w0.box.y + w0.dy + 0.03, 0.05, DANGER); g.setLineDash([]); g.globalAlpha = 1; // how far it goes
 			this.glow(q.x + q.w / 2, q.y + 0.4, 1.1, DANGER, 0.7); // a cleaning robot with one watchful eye
@@ -284,7 +286,7 @@ export class View {
 			const curve = (wide, colour) => { g.strokeStyle = colour; g.lineCap = 'round'; g.lineWidth = wide; g.beginPath(); g.moveTo(a.x, a.y + 0.42); g.quadraticCurveTo((a.x + d.x) / 2, Math.min(a.y, d.y) * 0.5 + Math.max(a.y, d.y) * 0.5 + 0.42 - slack * 0.75 + hum, d.x, d.y + 0.42); g.stroke(); };
 			const wide = 0.2 - 0.1 * tight; curve(wide + 0.2, '#ff8fa030'); curve(wide + 0.07, '#4a1530a0'); curve(wide, `rgb(${240 - 20 * tight}, ${140 - 70 * tight}, ${120 - 40 * tight})`); curve(wide * 0.3, '#ffffff70');
 		});
-		r.chases.forEach((k, n) => { const x = m.chaserAt(n, s.tick + game.time / DT); if (x !== null && x > cam.x - cam.w / 2 - 4) this.bunny(x, here.length ? Math.min(...here.map(a => a.y)) : 0, still, { box, disc, line }); });
+		r.chases.forEach((k, n) => { const x = m.chaserAt(n, s.tick + game.part()); if (x !== null && x > cam.x - cam.w / 2 - 4) this.bunny(x, here.length ? Math.min(...here.map(a => a.y)) : 0, still, { box, disc, line }); });
 		// Toys
 		const floorUnder = (x, y) => Math.max(-99, ...r.terrain.filter(t => x > t.x && x < t.x + t.w && t.y + t.h <= y + 0.1).map(t => t.y + t.h), ...r.platforms.map((p, n) => m.platformBox(n)).filter(t => x > t.x && x < t.x + t.w && t.y + t.h <= y + 0.1).map(t => t.y + t.h));
 		for (const a of here) if (!a.p.inExit) { // a soft shadow on whatever is below
@@ -502,7 +504,9 @@ export class View {
 		for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) { const b = Math.min(left, 0.008); t.v += (-520 * t.squash - 19 * t.v) * b; t.squash += t.v * b; }
 		if (walking && (t.step += dt) > 0.19) { t.step = 0; this.puff(x - Math.sign(p.vx) * 0.25, y, 1); } t.turn = ease(t.turn, p.facing, dt, 22);
 		const stretch = t.squash + Math.max(-0.08, Math.min(0.1, p.vy * 0.008)) + (walking || calm.matches || p.support === NONE ? 0 : Math.sin(this.clock * 2.4 + i * 1.7) * 0.014), lean = calm.matches ? 0 : (walking ? Math.sin(this.clock * 16 + i) * 0.06 : 0) - Math.max(-9, Math.min(9, p.vx)) * 0.011;
-		const hopping = walking && !calm.matches ? Math.abs(Math.sin(this.clock * 16 + i)) * 0.07 : 0, spin = p.thrown && !calm.matches ? -p.vy * 0.025 * p.facing : 0;
+		const eager = this.game.phase === 'lobby' && seat.ready && !calm.matches ? Math.abs(Math.sin(this.clock * 6 + i)) * 0.3 : 0; // ready friends hop on the spot
+		const hopping = walking && !calm.matches ? Math.abs(Math.sin(this.clock * 16 + i)) * 0.07 : eager, spin = p.thrown && !calm.matches ? -p.vy * 0.025 * p.facing : 0;
+		if (!this.cast && t.skin !== seat.skin) { if (t.skin !== undefined && this.game.phase === 'lobby') { t.squash = 0.4; this.puff(x, y, 8); } t.skin = seat.skin; } // a new character pops in
 		this.glow(x, y + 0.5, 0.95, COLOURS[i], 0.45);
 		g.save(); g.translate(x, y + hopping); g.rotate(lean + spin); g.scale((Math.abs(t.turn) < 0.15 ? 0.15 : Math.abs(t.turn)) * Math.sign(t.turn || 1) * (1 - stretch), 1 + stretch);
 		const im = (typeof seat.skin === 'string' || seat.skin >= 4) && this.image(seat.skin);
@@ -522,7 +526,7 @@ export class Preview {
 	constructor(canvas, room, size, seats, pics, images, shot) {
 		const l = forGroup(room, size), sim = new Sim(parseRoom(l.text)), r = sim.r, s = sim.s; for (let i = 0; i < size; ++i) sim.join(i);
 		if (shot?.[6]?.length === r.platforms.length) { [s.tick, s.active, s.flag, s.cogs, s.collected, s.raftLevel, s.travel] = structuredClone(shot); if (shot[9]) s.chase = shot[9]; shot[7].forEach(([x, y, vx, vy, support, facing, thrown], i) => Object.assign(s.players[i], { x, y, vx, vy, support, facing, thrown })); }
-		const game = { sim, room, phase: 'preview', seat: -1, seats, pics, time: 0, at: i => s.players[i], travelAt: n => s.travel[n] };
+		const game = { sim, room, phase: 'preview', seat: -1, seats, pics, time: 0, part: () => 0, at: i => s.players[i], travelAt: n => s.travel[n] };
 		this.view = new View(canvas, game, () => {}); this.view.images = images; this.view.clock = 1 + room * 0.7; this.view.door = s.collected; r.triggers.forEach((_, n) => { this.view.levers[n] = sim.on(n); }); this.view.dark = sim.lit() ? 0 : 1;
 		const ps = s.players.slice(0, size), xs = ps.map(p => p.x), ys = ps.map(p => p.y), wide = Math.max(...xs) - Math.min(...xs), tall = Math.max(...ys) - Math.min(...ys), shape = (canvas.clientWidth || 16) / (canvas.clientHeight || 9), w = Math.max(shape < 1 ? 6.5 : 11, wide + (shape < 1 ? 3 : 6), (tall + 3.9) * shape); ps.forEach((p, i) => { this.view.toys[i].turn = p.facing; });
 		this.home = { x: Math.min(r.bounds.x + r.bounds.w - w / 2, Math.max(w / 2, (Math.max(...xs) + Math.min(...xs)) / 2 + 1)), y: (Math.max(...ys) + Math.min(...ys)) / 2 + (shape < 1 ? 0.6 : 0.75), w }; this.end = Math.max(this.home.x, r.bounds.x + r.bounds.w - w / 2);
