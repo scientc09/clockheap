@@ -26,6 +26,7 @@ function loudness() {
 	if (!audio) return; fx.gain.setTargetAtTime(level.sound, audio.currentTime, 0.03); tune?.gain.setTargetAtTime(level.music * 0.43, audio.currentTime, 0.25);
 }
 function setLevel(k, v) { level[k] = v; if (v) before[k] = v; localStorage[k] = v; loudness(); }
+for (const k of ['sound', 'music']) if (!(level[k] >= 0 && level[k] <= 1)) level[k] = before[k] = 0.7;
 const flip = k => setLevel(k, level[k] ? 0 : before[k]);
 for (const k of ['music', 'sound']) { $(k + 'vol').oninput = e => setLevel(k, e.target.value / 100); }
 $('soundvol').onchange = () => play('item', 0.8);
@@ -87,7 +88,8 @@ function keys() {
 }
 
 // ---- Game
-const game = new Game({ changed: () => refresh(), problem: text => { note(text); refresh(); } });
+let started = false; // saved characters arrive while this file is still loading: nothing to redraw yet
+const game = new Game({ changed: () => { if (started) refresh(); }, problem: text => { note(text); refresh(); } });
 const view = new View($('game'), game, play);
 const note = text => { $('note').textContent = text; };
 function openLobby() { history.replaceState(null, '', '?room=' + game.code); sessionStorage.hosting = game.host ? game.code : ''; }
@@ -115,7 +117,7 @@ $('menu').onclick = () => after(() => game.toMenu(isMix(game.room) ? -1 : LEVELS
 $('next').onclick = () => after(() => game.next()); $('again').onclick = () => after(() => game.again());
 
 // Your own characters: trimmed, made smaller, kept in this browser, and shown to friends in your room only
-const saved = (() => { try { return JSON.parse(localStorage.characters || '[]'); } catch { return []; } })();
+const saved = (() => { try { const all = JSON.parse(localStorage.characters || '[]'); return Array.isArray(all) ? all.filter(p => p?.id && p.data) : []; } catch { return []; } })();
 for (let i = saved.length; i--;) if (NAMES.includes(saved[i].name)) saved.splice(i, 1); // these come with the game now
 for (const p of saved) game.addPic(p.id, p.name, p.data);
 // The same picture always gets the same id, so nobody sees it twice
@@ -155,7 +157,7 @@ const pick = skin => game.host ? game.setSkin(0, skin) : game.send(game.link, { 
 
 const nameOf = skin => typeof skin === 'number' ? NAMES[skin] : game.pics.get(skin)?.name || 'Arriving…';
 // Best time and most cogs for every room, kept in this browser
-const best = (() => { try { return JSON.parse(localStorage.best || '{}'); } catch { return {}; } })(), seconds = t => (t / 60).toFixed(1) + ' s', cogsOf = n => (n & 1) + (n >> 1 & 1) + (n >> 2 & 1);
+const best = (() => { try { return JSON.parse(localStorage.best || '{}') || {}; } catch { return {}; } })(), seconds = t => (t / 60).toFixed(1) + ' s', cogsOf = n => (n & 1) + (n >> 1 & 1) + (n >> 2 & 1);
 // Every cog ever found, with any number of friends, counts towards the next hat
 const purse = () => Object.values(best).reduce((sum, b) => sum + (b.c || 0), 0), myHat = () => HATS[+localStorage.hat]?.[1] <= purse() ? +localStorage.hat : 0;
 function wear(hat) { localStorage.hat = hat; if (game.host) game.setHat(0, hat); else game.send(game.link, { t: 'hat', hat }); }
@@ -374,6 +376,7 @@ addEventListener('resize', () => { for (const q of shots.values()) { q.pic = nul
 addEventListener('pagehide', () => { game.link?.close(); });
 
 // Links: ?room=CODE joins straight away. After a reload, the host gets the same room back.
+started = true;
 const invited = cleanCode(query.get('room'));
 sessionStorage.removeItem('again'); // it loaded, so a later miss may reload once more
 if (query.has('bot')) { game.bot = testBot; game.lag = +query.get('lag') || 0; game.loss = +query.get('loss') || 0; window.game = game; window.view = view; }
