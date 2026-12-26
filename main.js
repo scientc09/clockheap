@@ -1,5 +1,5 @@
-import { Game, TOYS, cleanCode } from './net.js';
-import { COLOURS, NAMES, View, builtIn, drawToy } from './view.js';
+import { FIRST, Game, TOYS, cleanCode } from './net.js';
+import { COLOURS, NAMES, Preview, View, builtIn, drawToy } from './view.js';
 import { CHAPTERS, LEVELS } from './levels.js';
 import { testBot } from './sim.js';
 const $ = id => document.getElementById(id), names = LEVELS.map(l => l.name);
@@ -45,11 +45,20 @@ addEventListener('keydown', e => {
 	if (/^Digit[1-4]$/.test(e.code)) game.say(+e.code[5] - 1);
 });
 addEventListener('keyup', e => down.delete(KEYS[e.code]));
-addEventListener('blur', () => down.clear());
+addEventListener('blur', () => { down.clear(); fingers.clear(); press(); });
+// Thumbs: whichever button is under the finger counts, so you can slide from one arrow to the other without lifting
+const fingers = new Map();
+function touch(e, start) {
+	const [left, right] = ['left', 'right'].map(k => $('touch').querySelector(`[data-key=${k}]`)), old = fingers.get(e.pointerId); let k = start;
+	if (!start && (old === 'left' || old === 'right')) { const a = left.getBoundingClientRect(), b = right.getBoundingClientRect(); k = e.clientX < (a.right + b.left) / 2 ? 'left' : 'right'; } else if (!start) return;
+	if (k === old) return;
+	fingers.set(e.pointerId, k); if (k === 'jump') jump = true; if (k === 'act') act = true; press();
+}
+function press() { const held = new Set(fingers.values()); for (const b of $('touch').children) { const k = b.dataset.key; b.classList.toggle('held', held.has(k)); held.has(k) ? down.add(k) : down.delete(k); } }
 for (const b of $('touch').children) {
-	const k = b.dataset.key;
-	b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); down.add(k); if (k === 'jump') jump = true; if (k === 'act') act = true; });
-	for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(end, () => down.delete(k));
+	b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); touch(e, b.dataset.key); });
+	b.addEventListener('pointermove', e => { if (fingers.has(e.pointerId)) touch(e); });
+	for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(end, e => { if (fingers.delete(e.pointerId)) press(); });
 	b.addEventListener('contextmenu', e => e.preventDefault());
 }
 for (const b of $('says').children) b.onclick = () => { game.say(+b.dataset.k); b.blur(); };
@@ -76,16 +85,14 @@ async function busy(work, text) {
 	try { await work(); note(''); openLobby(); } catch (e) { note(e.message); }
 	all.forEach(b => b.disabled = false); refresh();
 }
-$('host').onclick = () => busy(async () => { await game.startHosting(); if (LEVELS[+localStorage.next]) game.choose(+localStorage.next); }, 'Opening a room…');
+$('host').onclick = () => busy(async () => { await game.startHosting(); game.setParty(+localStorage.party || 2); }, 'Opening a room…');
 $('join').onsubmit = e => { e.preventDefault(); const code = cleanCode($('code').value); code.length === 5 ? busy(() => game.joinRoom(code), 'Joining…') : note('A code has five letters.'); };
 $('copy').onclick = async () => { const link = location.origin + location.pathname + '?room=' + game.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Copied. Send it!'; } catch { prompt('Send this link to your friend', link); } setTimeout(() => $('copy').textContent = 'Copy invite link', 2500); };
 $('go').onclick = () => { if (game.host) game.start(); else { const s = game.seats[game.seat]; if (s) game.send(game.link, { t: 'ready', ready: !s.ready }); } };
-$('room').onchange = e => game.choose(+e.target.value);
 $('retry').onclick = e => { game.restart(true); e.target.blur(); };
 $('mute').onclick = e => { mute(); e.target.blur(); };
 $('tune').onclick = e => { music(); e.target.blur(); };
-$('menu').onclick = () => { if (game.host) game.toLobby(); };
-CHAPTERS.forEach((ch, c) => { const g = document.createElement('optgroup'); g.label = `Chapter ${c + 1}: ${ch.name}`; LEVELS.forEach((l, i) => { if (l.chapter === c) g.append(new Option(l.name, i)); }); $('room').append(g); });
+$('menu').onclick = () => { game.toMenu(LEVELS[game.room].chapter); };
 
 // Your own characters: trimmed, made smaller, kept in this browser, and shown to friends in your room only
 const saved = (() => { try { return JSON.parse(localStorage.characters || '[]'); } catch { return []; } })();
@@ -133,16 +140,92 @@ let shown = '', result = '';
 function finish() {
 	const s = game.sim.s, name = names[game.room] + '|' + game.size, old = best[name], cogs = cogsOf(s.cogs), record = !old || s.total < old.t;
 	best[name] = { t: record ? s.total : old.t, c: Math.max(cogs, old?.c || 0) };
-	localStorage.best = JSON.stringify(best); localStorage.next = (game.room + 1) % LEVELS.length;
+	localStorage.best = JSON.stringify(best); localStorage['next' + game.size] = (game.room + 1) % LEVELS.length;
 	return `${seconds(s.total)}, ${cogs} of 3 cogs.${old && record ? ' New best time!' : ''} `;
 }
+
+// ---- The picture menus. Every group size has its own levels, so it has its own progress and its own times
+const make = (tag, cls, words) => { const x = document.createElement(tag); if (cls) x.className = cls; if (words !== undefined) x.textContent = words; return x; };
+const upNext = size => LEVELS[+localStorage['next' + size]] ? +localStorage['next' + size] : 0;
+const record = (level, size) => best[names[level] + '|' + size];
+const progress = (size, chapter) => LEVELS.reduce((sum, l, i) => { const b = (chapter === undefined || l.chapter === chapter) && record(i, size); if (b) { ++sum.done; sum.cogs += b.c; } return sum; }, { done: 0, cogs: 0 });
+const picsReady = () => [...view.images.values()].filter(im => im.complete).length;
+const cast = size => Array.from({ length: size }, (_, i) => game.seats[i]?.taken ? game.seats[i] : { skin: FIRST[i] });
+const face = seat => { const s = game.seats[seat], im = new Image(); im.alt = nameOf(s.skin); im.src = typeof s.skin === 'string' ? game.pics.get(s.skin)?.data || '' : s.skin >= 4 ? builtIn(s.skin) : ''; const f = make('i', 'face'); f.style.setProperty('--c', COLOURS[seat]); if (im.src && !im.src.endsWith('/')) f.append(im); else f.textContent = seat + 1; return f; };
+const moments = new Map(); // size -> one moment from a real run of every level
+function momentsOf(size) { if (!moments.has(size)) { moments.set(size, null); fetch(`shots/${size}.json`).then(r => r.json()).then(all => moments.set(size, all)).catch(() => moments.set(size, [])); } return moments.get(size); }
+const shots = new Map(); let moving = null; // canvas -> { room, size, pic }
+const watch = new IntersectionObserver(all => { for (const e of all) { const q = shots.get(e.target); if (q) q.seen = e.isIntersecting; } }, { rootMargin: '400px' });
+function shoot(canvas, room, size) { shots.set(canvas, { room, size, drawn: -1 }); watch.observe(canvas); return canvas; }
+// One new picture a frame keeps the menu smooth. The card you point at looks along its level.
+function develop(dt) {
+	for (const [canvas, q] of shots) {
+		if (!canvas.isConnected) { shots.delete(canvas); watch.unobserve(canvas); continue; }
+		if (canvas === moving?.canvas || !q.seen || q.drawn === picsReady() || !canvas.clientWidth) continue;
+		const all = momentsOf(q.size); if (!all) continue;
+		(q.pic ||= new Preview(canvas, q.room, q.size, cast(q.size), game.pics, view.images, all[q.room])).draw(); q.drawn = picsReady(); break;
+	}
+	if (moving && !matchMedia('(prefers-reduced-motion: reduce)').matches) { const q = shots.get(moving.canvas); if (!q) moving = null; else if (q.pic) { moving.t += dt; q.pic.draw(moving.t / 14 % 1, dt); } }
+}
+const still = canvas => { const q = shots.get(canvas); if (moving?.canvas === canvas) moving = null; if (q) q.drawn = -1; };
+function card(cls, room, at, open) {
+	const b = make('button', cls), canvas = shoot(document.createElement('canvas'), room, game.here()); b.dataset.at = at; b.append(canvas);
+	for (const on of ['pointerenter', 'focus']) b.addEventListener(on, () => { if (moving) still(moving.canvas); moving = { canvas, t: 0 }; });
+	for (const off of ['pointerleave', 'blur']) b.addEventListener(off, () => still(canvas));
+	b.onclick = () => { play('click'); game.host ? open() : game.like(at); };
+	return b;
+}
+const cogRow = n => { const c = make('span', 'cogs'); c.setAttribute('aria-label', `${n} of 3 cogs`); for (let i = 0; i < 3; ++i) c.append(make('i', i < n ? 'got' : '')); return c; };
+let menuKey = ''; const TONES = ['#7df5dc', '#ffa9c6', '#cbb8ff', '#a3bfff', '#a8ecff', '#ffd27a', '#ff6fc0'];
+function menu() {
+	const size = game.here(), ch = game.menu.chapter, all = progress(size), next = upNext(size), key = [size, ch, all.done, all.cogs, game.host, game.seats.map(s => s.taken ? s.skin : '-')].join();
+	$('back').textContent = ch < 0 ? '‹ Lobby' : '‹ Chapters'; $('back').hidden = !game.host;
+	$('picktitle').textContent = ch < 0 ? 'Choose a chapter' : CHAPTERS[ch].name;
+	$('pickline').textContent = ch < 0 ? `Made for ${size} players. You have finished ${all.done} of ${LEVELS.length} levels and found ${all.cogs} cogs with this group size.` : CHAPTERS[ch].line;
+	const here = game.seats.filter(s => s.here).length;
+	$('pickhint').textContent = here < 2 ? 'Your friend left. Go back to the lobby to invite them again.' : game.host ? '' : 'Tap a card to show the others what you would like. The host opens it.';
+	$('crew').replaceChildren(...game.seats.flatMap((s, i) => { if (!s.here) return []; const li = make('li'); li.append(face(i)); return [li]; }));
+	if (key !== menuKey) {
+		menuKey = key; moving = null; const cards = [];
+		if (ch < 0) {
+			const go = card('card wide', next, next, () => game.enter(next)), t = make('span', 'words'); t.append(make('small', '', all.done ? 'Keep going' : 'Start here'), make('b', '', names[next]), make('span', '', `Chapter ${LEVELS[next].chapter + 1}: ${CHAPTERS[LEVELS[next].chapter].name}`)); go.append(t); go.style.setProperty('--tone', TONES[LEVELS[next].chapter]); cards.push(go);
+			CHAPTERS.forEach((c, k) => {
+				const first = LEVELS.findIndex(l => l.chapter === k), n = c.levels.length, done = progress(size, k), b = card('card chapter', first + [6, 9, 3, 2, 1, 4, 5][k], first, () => game.toMenu(k)), t = make('span', 'words'), bar = make('span', 'bar'); b.style.setProperty('--tone', TONES[k]);
+				bar.style.setProperty('--part', done.done / n); t.append(make('b', '', c.name), make('span', 'line', c.line), bar, make('span', 'count', `${done.done} / ${n} levels, ${done.cogs} / ${n * 3} cogs`)); b.append(make('i', 'badge', k + 1), t); cards.push(b);
+			});
+		}
+		else LEVELS.forEach((l, i) => {
+			if (l.chapter !== ch) return;
+			const b = card('card level' + (i === next ? ' next' : ''), i, i, () => game.enter(i)); b.style.setProperty('--tone', TONES[ch]); const r = record(i, size), t = make('span', 'words'), foot = make('span', 'foot'); foot.append(make('span', '', r ? seconds(r.t) : i === next ? 'Up next' : 'New'), cogRow(r?.c || 0)); t.append(make('b', '', l.name), foot); b.append(make('i', 'badge', i - LEVELS.findIndex(q => q.chapter === ch) + 1), t); if (r) b.classList.add('done'); cards.push(b);
+		});
+		// Never more than nine on a page; swipe, scroll or use the arrows for the next one
+		const pages = []; for (let i = 0; i < cards.length; i += 9) { const g = make('div', 'page' + (ch < 0 ? ' chapters' : '')); g.append(...cards.slice(i, i + 9)); pages.push(g); }
+		$('cards').replaceChildren(...pages); $('cards').scrollLeft = 0; const at = pages.findIndex(g => g.querySelector('.next')); if (at > 0) $('cards').scrollLeft = pages[at].offsetLeft;
+		$('dots').replaceChildren(...pages.map((_, i) => { const d = make('button'); d.setAttribute('aria-label', `Page ${i + 1}`); d.onclick = () => turn(i); return d; })); $('pages').hidden = pages.length < 2; turned();
+	}
+	for (const b of $('cards').querySelectorAll('.card')) { b.querySelector('.likes')?.remove(); const who = Object.keys(game.menu.likes).filter(i => game.menu.likes[i] === +b.dataset.at && game.seats[i]?.here && !b.classList.contains('wide')); if (who.length) { const l = make('span', 'likes'); l.append(...who.map(i => face(+i))); b.append(l); } }
+}
+const page = () => Math.round($('cards').scrollLeft / ($('cards').clientWidth || 1));
+function turn(n) { $('cards').scrollTo({ left: n * $('cards').clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+function turned() { const n = page(), all = $('dots').children; [...all].forEach((d, i) => d.setAttribute('aria-current', i === n)); $('prev').disabled = n < 1; $('nextpage').disabled = n >= all.length - 1; }
+$('cards').addEventListener('scroll', turned); $('prev').onclick = () => turn(page() - 1); $('nextpage').onclick = () => turn(page() + 1);
+$('cards').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && Math.abs(e.deltaY) > 12 && performance.now() - (turn.last || 0) > 450) { turn.last = performance.now(); turn(page() + Math.sign(e.deltaY)); } }, { passive: true });
+$('back').onclick = () => game.menu.chapter < 0 ? game.toLobby() : game.toMenu(-1);
+// Arrow keys walk over the cards
+$('cards').addEventListener('keydown', e => {
+	const all = [...$('cards').querySelectorAll('.card')], at = document.activeElement, d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code]; if (!d || !all.includes(at)) return;
+	e.preventDefault(); const a = at.getBoundingClientRect(), mid = r => [r.left + r.width / 2, r.top + r.height / 2], [ax, ay] = mid(a);
+	const to = all.filter(b => b !== at).map(b => { const [x, y] = mid(b.getBoundingClientRect()), along = (x - ax) * d[0] + (y - ay) * d[1], off = Math.abs((x - ax) * d[1]) + Math.abs((y - ay) * d[0]); return { b, along, far: along + off * 3 }; }).filter(q => q.along > 10).sort((p, q) => p.far - q.far)[0]; to?.b.focus();
+});
+for (let n = 2; n <= game.seats.length; ++n) { const b = make('button', '', n); b.setAttribute('aria-label', n + ' players'); b.onclick = () => { localStorage.party = n; game.setParty(n); }; $('sizes').append(b); }
+let upKey = '';
 function refresh() {
 	if (game.phase !== 'cleared') result = ''; else result ||= finish();
 	const p = game.phase, inRoom = p === 'playing' || p === 'cleared' || (p === 'lost');
-	$('home').hidden = p !== 'off'; $('lobby').hidden = p !== 'lobby';
+	$('home').hidden = p !== 'off'; $('lobby').hidden = p !== 'lobby'; $('pick').hidden = p !== 'menu'; if (p === 'menu') menu(); else menuKey = '';
 	$('top').hidden = $('corner').hidden = $('says').hidden = !inRoom; $('menu').hidden = !game.host;
 	$('touch').hidden = !(inRoom && matchMedia('(pointer: coarse)').matches);
-	$('title').textContent = `${game.room + 1}  ${names[game.room]}`; $('tip').textContent = game.tip;
+	$('title').textContent = `${game.room + 1}  ${names[game.room]}`; tip();
 	const l = LEVELS[game.room], opening = p === 'playing' && l.first && refresh.intro !== game.room;
 	if (p !== 'cleared') refresh.intro = p === 'playing' ? game.room : -1;
 	if (opening) { const ch = CHAPTERS[l.chapter]; $('chapter').replaceChildren(...[['small', `Chapter ${l.chapter + 1}`], ['b', ch.name], ['span', ch.line]].map(([tag, words]) => { const x = document.createElement(tag); x.textContent = words; return x; })); $('chapter').hidden = false; $('chapter').getAnimations().forEach(a => { a.cancel(); a.play(); }); }
@@ -153,7 +236,11 @@ function refresh() {
 	if (p !== 'lobby') return;
 	$('roomcode').textContent = game.code;
 	const me = game.seats[game.seat], here = game.seats.filter(s => s.here).length;
+	const party = Math.max(game.party, here); [...$('sizes').children].forEach((b, i) => { b.setAttribute('aria-pressed', i + 2 === party); b.disabled = !game.host || i + 2 < here; }); $('partyname').textContent = game.host ? 'How many are playing?' : `Playing with ${party}`;
+	const next = upNext(party), k = progress(party); $('upnextwhen').textContent = `${k.done ? 'Up next' : 'First up'} for ${party} players`; $('upnextname').textContent = names[next]; $('upnextline').textContent = k.done ? `${k.done} of ${LEVELS.length} levels done, ${k.cogs} cogs found` : `${LEVELS.length} levels, built for ${party}`;
+	const up = [next, party, game.seats.map(s => s.taken ? s.skin : '-')].join(); if (up !== upKey) { upKey = up; const c = document.createElement('canvas'); c.id = 'upnextpic'; $('upnextpic').replaceWith(c); shoot(c, next, party); }
 	$('seats').replaceChildren(...game.seats.flatMap((s, i) => {
+		if (!s.taken && i < party) { const li = make('li', 'empty'); li.append(make('i'), 'Waiting for a friend'); return [li]; }
 		if (!s.taken) return [];
 		const li = document.createElement('li'), dot = document.createElement('i'), state = document.createElement('span');
 		dot.style.background = COLOURS[i]; state.textContent = i === 0 ? 'host' : s.ready ? 'ready' : 'choosing';
@@ -174,9 +261,7 @@ function refresh() {
 			return b;
 		}));
 	}
-	$('made').textContent = here > 1 ? `All ${LEVELS.length} levels are set up for ${here} players.` : '';
-	$('roompick').hidden = !game.host; [...$('room').options].forEach((o, i) => { const b = best[names[i] + '|' + game.here()]; o.textContent = `${i + 1}  ${names[i]}` + (b ? `  ✓ ${seconds(b.t)}, ${b.c}/3 cogs` : ''); }); $('room').value = game.room;
-	$('go').textContent = game.host ? 'Start' : me?.ready ? 'Ready! (tap to change)' : 'I’m ready';
+	$('go').textContent = game.host ? here > 1 && here < party ? `Start with ${here}` : 'Start' : me?.ready ? 'Ready! (tap to change)' : 'I’m ready';
 	$('go').disabled = game.host && !game.canStart();
 	if (game.host) $('hint').textContent = here < 2 ? 'Send the invite link to a friend.' : game.canStart() ? '' : 'Waiting for everyone to be ready.';
 	else $('hint').textContent = me?.ready ? 'Waiting for the host to start.' : '';
@@ -185,9 +270,12 @@ function refresh() {
 // ---- Clocks. The game runs with the screen; a worker keeps the host's room going when its tab is in the background.
 let last = performance.now();
 function advance() { const now = performance.now(), dt = Math.min((now - last) / 1000, 0.25); last = now; if (game.phase !== 'off') game.run(dt, keys); return dt; }
-function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) $('score').textContent = score.old = words; }
-(function frame() { requestAnimationFrame(frame); view.draw(advance()); score(); })();
+function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) { $('score').textContent = score.old = words; tip(); } }
+// The hint for the puzzle you stand at, or else the next one
+function tip() { const acts = game.acts, x = game.sim.s.players[Math.max(0, game.seat)].x, at = acts ? acts.findLastIndex(a => a.from <= x) : 0, words = acts?.slice(Math.max(0, at)).find(a => a.tip)?.tip ?? game.tip ?? ''; if ($('tip').textContent !== words) $('tip').textContent = words; }
+(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); })();
 new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)']))).onmessage = () => { if (document.hidden) advance(); };
+addEventListener('resize', () => { for (const q of shots.values()) { q.pic = null; q.drawn = -1; } });
 addEventListener('pagehide', () => { game.link?.close(); });
 
 // Links: ?room=CODE joins straight away. After a reload, the host gets the same room back.

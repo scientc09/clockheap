@@ -1,7 +1,7 @@
 // The rules of Clockheap for the browser: a port of Source/ClockheapCore, checked by tests/web_sim.mjs.
 // Units are tiles, y points up, a player's x is the middle and y the feet.
 export const MAX = 10, DT = 1 / 60, W = 0.7, H = 0.9, JUMP_WINDOW = 12, MAX_AGE = 15, FLIGHT = 1.1;
-const RUN = 7, GRAVITY = 36, JUMP = 12, MAX_FALL = 20, GROUND = 70, AIR = 45, BUFFER = 0.1, COYOTE = 0.07, THROW_X = 10, THROW_Y = 14, STRETCH = 2.5, PULL = 60, SLING = 17, SKIN = 0.001;
+const RUN = 7, GRAVITY = 36, JUMP = 12, MAX_FALL = 20, GROUND = 70, AIR = 45, BUFFER = 0.1, COYOTE = 0.07, THROW_X = 10, THROW_Y = 14, STRETCH = 2.5, PULL = 60, SLING = 17, SKIN = 0.001, REACH = 0.15;
 export const NONE = -1, PLATFORM = 1, PLAYER = 32; // what a toy stands on; 0 is terrain
 export const WAITING = 0, CARRIED = 1, FLYING = 2, LANDED = 3; // the relay item
 
@@ -10,14 +10,14 @@ const approach = (from, to, step) => from < to ? Math.min(from + step, to) : Mat
 const SLOTS = [...Array(MAX).keys()];
 
 export function parseRoom(text) {
-	const r = { name: '', spawns: [], terrain: [], hazards: [], mats: [], platforms: [], triggers: [], raft: -1, ribbon: 0, relay: null, sweepers: [], flags: [], cogs: [], seesaws: [], dark: false };
+	const r = { name: '', spawns: [], terrain: [], hazards: [], mats: [], platforms: [], triggers: [], raft: -1, ribbon: 0, relay: null, sweepers: [], flags: [], cogs: [], seesaws: [], belts: [], jellies: [], gums: [], dark: false };
 	text.split('\n').forEach((line, i) => {
 		const words = line.split('#')[0].trim().split(/\s+/), word = words.shift();
 		if (!word) return;
 		if (word === 'name') { r.name = line.trim().slice(5).trim(); return; }
 		const num = () => { const n = Number(words.shift()); if (!Number.isFinite(n)) throw Error(`line ${i + 1}: ${line}`); return n; };
 		const box = () => ({ x: num(), y: num(), w: num(), h: num() });
-		const target = name => name === 'item' || name === 'tray' || name === 'light' ? name : r.platforms.findIndex(p => p.name === name);
+		const target = name => [...r.belts, ...r.jellies, ...r.gums].some(b => b.name === name) ? name : name === 'item' || name === 'tray' || name === 'light' ? name : r.platforms.findIndex(p => p.name === name);
 		if (word === 'bounds' || word === 'item' || word === 'exit') r[word] = box();
 		else if (word === 'terrain') r.terrain.push(box());
 		else if (word === 'hazard') r.hazards.push(box());
@@ -29,14 +29,16 @@ export function parseRoom(text) {
 		else if (word === 'spawn') r.spawns.push({ x: num(), y: num() });
 		else if (word === 'mat') r.mats.push({ x: num(), y: num(), w: num() });
 		else if (word === 'ribbon') r.ribbon = num();
-		else if (word === 'platform' || word === 'step' || word === 'gate')
-			r.platforms.push({ name: words.shift(), box: box(), dx: num(), dy: num(), speed: num(), delay: word === 'gate' ? num() : 0, oneWay: word === 'step', steps: 0 });
+		else if (word === 'platform' || word === 'gate')
+			r.platforms.push({ name: words.shift(), box: box(), dx: num(), dy: num(), speed: num(), delay: word === 'gate' ? num() : 0, steps: 0 });
+		else if (word === 'belt') r.belts.push({ name: words.shift(), x: num(), y: num(), w: num(), speed: num() });
+		else if (word === 'jelly' || word === 'gum') r[word === 'gum' ? 'gums' : 'jellies'].push({ name: words.shift(), x: num(), y: num(), w: num() });
 		else if (word === 'raft') {
-			const p = { name: words.shift(), box: box(), dx: 0, steps: num(), dy: num(), speed: num(), delay: 0, oneWay: false };
+			const p = { name: words.shift(), box: box(), dx: 0, steps: num(), dy: num(), speed: num(), delay: 0 };
 			p.dy *= p.steps; r.raft = r.platforms.length; r.platforms.push(p);
 		}
 		else if (word === 'recall' || word === 'arm') r.triggers.push({ kind: word, box: box(), platform: r.raft });
-		else if (word === 'plate' || word === 'latch' || word === 'crowd') r.triggers.push({ kind: word, box: box(), platform: target(words.shift()) });
+		else if (word === 'plate' || word === 'latch' || word === 'crowd') r.triggers.push({ kind: word, box: box(), platform: target(words.shift()), way: words[0] === 'left' ? (words.shift(), -1) : 1 });
 		else if (word === 'heavy') { const b = box(), need = num(); r.triggers.push({ kind: word, box: b, need, platform: target(words.shift()) }); }
 		else if (word === 'rafttop') r.triggers.push({ kind: word, platform: target(words.shift()) });
 		else if (word === 'relay') r.relay = { toss: box(), tunnel: box(), pocket: { x: num(), y: num() }, chute: { x: num(), y: num() } };
@@ -73,7 +75,7 @@ export class Sim {
 
 	blocked(i) {
 		const a = this.box(i);
-		return this.r.terrain.some(t => overlaps(a, t)) || this.r.platforms.some((p, n) => !p.oneWay && overlaps(a, this.platformBox(n)))
+		return this.r.terrain.some(t => overlaps(a, t)) || this.r.platforms.some((_, n) => overlaps(a, this.platformBox(n)))
 			|| SLOTS.some(j => j !== i && this.solid(j) && overlaps(a, this.box(j)));
 	}
 	place(i) {
@@ -110,7 +112,7 @@ export class Sim {
 			if (Math.abs(limit) < Math.abs(d)) { d = limit; if (hit) hit.id = id; }
 		};
 		for (const t of this.r.terrain) test(t, 0);
-		this.r.platforms.forEach((p, n) => { if (!p.oneWay || (!axisX && d < 0 && this.openPart(n) >= 1)) test(this.platformBox(n), PLATFORM + n); });
+		this.r.platforms.forEach((_, n) => test(this.platformBox(n), PLATFORM + n));
 		if (players) for (const j of SLOTS) if (j !== i && this.solid(j)) test(this.box(j), PLAYER + j);
 		const b = this.r.bounds;
 		return axisX ? Math.max(b.x - a.x, Math.min(b.x + b.w - a.x - a.w, d)) : d;
@@ -149,7 +151,6 @@ export class Sim {
 			const before = s.travel[p], length = Math.hypot(def.dx, def.dy);
 			const after = approach(before, p === r.raft ? length * s.raftLevel / def.steps : on ? length : 0, def.speed * DT);
 			if (after === before) return;
-			if (def.oneWay) { s.travel[p] = after; return; }
 			const saved = s.players.map(q => ({ ...q })), old = this.platformBox(p);
 			s.travel[p] = after;
 			const now = this.platformBox(p), dx = now.x - old.x, dy = now.y - old.y;
@@ -204,20 +205,20 @@ export class Sim {
 		if (s.vote.some(first => first && s.vote.filter(v => v >= first && v - first <= JUMP_WINDOW).length >= this.votesNeeded())) { s.raftPending = 1; s.vote.fill(0); }
 	}
 	movePlayer(i, input) {
-		const s = this.s, p = s.players[i], move = Math.sign(input.move), grounded = p.support !== NONE;
+		const s = this.s, p = s.players[i], move = Math.sign(input.move), grounded = p.support !== NONE, sticky = this.stuck(i);
 		p.buffer = input.jump ? BUFFER : Math.max(0, p.buffer - DT);
 		p.coyote = grounded ? COYOTE : Math.max(0, p.coyote - DT);
 		if (move) p.facing = move;
 		if (grounded) p.thrown = 0;
 		// A thrown toy keeps its flight unless it steers back
-		if (!p.thrown || (move && move !== Math.sign(p.vx))) p.vx = approach(p.vx, move * RUN, (grounded ? GROUND : AIR) * DT);
+		if (!p.thrown || (move && move !== Math.sign(p.vx))) p.vx = approach(p.vx, move * RUN * (sticky ? 0.35 : 1), (grounded ? GROUND : AIR) * DT);
 		const wantX = p.vx * DT;
 		if (wantX && Math.abs(this.moveX(i, wantX)) < Math.abs(wantX) - SKIN) p.vx = 0;
 		if (input.jump && this.onRaft(i)) s.vote[i] = Math.max(1, s.tick - Math.min(input.age || 0, MAX_AGE));
 		if (grounded) p.fromMate = 0;
 		if (p.buffer > 0 && p.coyote > 0) {
 			p.fromMate = +(p.support >= PLAYER);
-			p.vy = JUMP;
+			p.vy = sticky ? 5 : JUMP;
 			p.buffer = p.coyote = 0;
 		}
 		else if (input.jump && !grounded && p.coyote <= 0 && this.hanging(i)) { p.vy = SLING; p.buffer = 0; ++s.slings; }
@@ -231,6 +232,7 @@ export class Sim {
 			p.support = hit.id;
 			if (hit.id !== NONE) p.vy = 0;
 			if (hit.id === 0 && falling < -6) this.stomp(i);
+			if (hit.id === 0) this.bounce(i);
 		}
 	}
 	// Landing hard on one end of a seesaw launches whoever stands on the other
@@ -240,11 +242,38 @@ export class Sim {
 			if (j !== i && this.solid(j) && q.support === 0 && overlaps(this.box(j), w.pad)) { Object.assign(q, { vy: w.speed, support: NONE, coyote: 0, buffer: 0 }); ++this.s.launches; }
 		}
 	}
-	// The team move: throw whoever stands on your head, or offer a high five to a friend beside you
+	// A lever tips the way you push it: past its middle one way is on, back the other way is off
+	lever(t, n, was) {
+		let on = this.on(n);
+		const mid = t.box.x + t.box.w / 2;
+		for (const i of SLOTS) if (this.solid(i) && overlaps(this.box(i), t.box)) {
+			const now = this.s.players[i].x;
+			if (was[i] < mid && now >= mid) on = t.way > 0; else if (was[i] >= mid && now < mid) on = t.way < 0;
+		}
+		return on;
+	}
+	// A belt carries whoever stands on it, and runs the other way while one of its switches is on
+	switched(name) { return this.r.triggers.some((t, n) => t.platform === name && this.on(n)); }
+	beltSpeed(b) { return this.switched(b.name) ? -b.speed : b.speed; }
+	// Gum holds your feet until somebody switches it to sugar. Jelly bounces you a little, or two friends together a lot
+	under(list, i) { const p = this.s.players[i]; return p.support === 0 ? list.find(b => Math.abs(p.y - b.y) < 0.05 && p.x > b.x && p.x < b.x + b.w) : undefined; }
+	stuck(i) { const b = this.under(this.r.gums, i); return !!b && !this.switched(b.name); }
+	bounce(i) {
+		const b = this.under(this.r.jellies, i); if (!b) return;
+		const all = SLOTS.filter(j => { const q = this.s.players[j]; return this.solid(j) && q.x > b.x - 0.3 && q.x < b.x + b.w + 0.3 && q.y > b.y - 0.05 && q.y < b.y + 1.6 && q.vy < 10; }), high = all.length > 1 || this.switched(b.name);
+		for (const j of high ? all : [i]) Object.assign(this.s.players[j], { vy: high ? 20 : 8, support: NONE, coyote: 0, buffer: 0 });
+		if (high) ++this.s.launches;
+	}
+	moveBelts() {
+		for (const b of this.r.belts) { const d = this.beltSpeed(b) * DT; for (const i of SLOTS) { const p = this.s.players[i]; if (this.solid(i) && p.support === 0 && Math.abs(p.y - b.y) < 0.05 && p.x > b.x && p.x < b.x + b.w) this.moveX(i, d); } }
+	}
+	// The team move: throw whoever stands on your head, flip the lever in front of you, or offer a high five to a friend beside you
 	act(i) {
 		const s = this.s, p = s.players[i], riders = SLOTS.filter(j => j !== i && this.solid(j) && s.players[j].support === PLAYER + i);
 		for (const j of riders) Object.assign(s.players[j], { vx: p.facing * THROW_X, vy: THROW_Y, facing: p.facing, support: NONE, coyote: 0, buffer: 0, fromMate: 1, thrown: 1 });
 		if (riders.length) { ++s.throws; return; }
+		const levers = this.r.triggers.map((t, n) => t.kind === 'latch' && overlaps(this.box(i), t.box) ? n : -1).filter(n => n >= 0);
+		if (levers.length) { const on = this.on(levers[0]); for (const n of levers) s.active = on ? s.active & ~(1 << n) : s.active | 1 << n; return; }
 		p.five = 0.6;
 		const j = SLOTS.find(k => k !== i && this.solid(k) && s.players[k].five > 0 && Math.hypot(s.players[k].x - p.x, s.players[k].y - p.y) < 1.4);
 		if (j !== undefined) { p.five = s.players[j].five = 0; ++s.fives; }
@@ -329,8 +358,10 @@ export class Sim {
 		const s = this.s, r = this.r;
 		if (s.cleared) return '';
 		++s.tick; ++s.total;
+		const was = s.players.map(p => p.x);
 		this.updateRaft();
 		this.movePlatforms();
+		this.moveBelts();
 		for (const i of SLOTS) { const p = s.players[i]; p.five = Math.max(0, p.five - DT); if (inputs[i].act && this.solid(i)) this.act(i); }
 		this.pullBand();
 		// Lowest first, so a stack moves from the bottom up
@@ -346,13 +377,13 @@ export class Sim {
 		let active = 0;
 		r.triggers.forEach((t, n) => {
 			const touched = () => SLOTS.some(i => this.solid(i) && overlaps(this.box(i), t.box));
-			const on = t.kind === 'heavy' ? this.weight(t) >= t.need : t.kind === 'rafttop' ? this.openPart(r.raft) >= 0.999 : t.kind === 'crowd' ? this.everyoneIn(t.box) : (t.kind === 'latch' && this.on(n)) || touched();
+			const on = t.kind === 'heavy' ? this.weight(t) >= t.need : t.kind === 'rafttop' ? this.openPart(r.raft) >= 0.999 : t.kind === 'crowd' ? this.everyoneIn(t.box) : t.kind === 'latch' ? this.lever(t, n, was) : touched();
 			active |= (on ? 1 : 0) << n;
 		});
 		s.active = active;
 		r.flags.forEach((f, n) => { if (n >= s.flag && this.everyoneIn(f)) s.flag = n + 1; });
 		this.updateItem(inputs);
-		r.cogs.forEach((c, n) => { if (!(s.cogs >> n & 1) && SLOTS.some(i => this.solid(i) && overlaps(this.box(i), c))) s.cogs |= 1 << n; });
+		r.cogs.forEach((c, n) => { const near = { x: c.x - REACH, y: c.y - REACH, w: c.w + REACH * 2, h: c.h + REACH * 2 }; if (!(s.cogs >> n & 1) && SLOTS.some(i => this.solid(i) && overlaps(this.box(i), near))) s.cogs |= 1 << n; });
 		if (SLOTS.some(i => { const a = this.box(i); return this.solid(i) && (a.y < r.bounds.y - 3 || r.hazards.some(h => overlaps(a, h)) || r.sweepers.some((_, n) => overlaps(a, this.sweeperBox(n)))); })) {
 			if (!authority) return '';
 			this.restart(false);

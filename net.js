@@ -3,7 +3,7 @@
 import { DT, MAX, MAX_AGE, Sim, freshPlayer, parseRoom } from './sim.js';
 import { LEVELS, forGroup } from './levels.js';
 
-export const VERSION = 2, TOYS = 16, MAX_PICS = 24;
+export const VERSION = 3, TOYS = 16, MAX_PICS = 24;
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O: easy to read out loud
 const PREFIX = 'clockheap-v1-';
 export const cleanCode = text => String(text || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
@@ -13,7 +13,7 @@ const round = (_, v) => typeof v === 'number' ? Math.round(v * 1e5) / 1e5 : v;
 const idle = () => Array.from({ length: MAX }, () => ({ move: 0, jump: false, age: 0 }));
 const isPicture = d => typeof d === 'string' && d.length < 200000 && /^data:image\/(png|webp);base64,[A-Za-z0-9+/=]+$/.test(d);
 
-const FIRST = [15, 7, 6, 8, 11, 12, 14, 9, 13, 4]; // who you are until you choose: no two alike
+export const FIRST = [15, 7, 6, 8, 11, 12, 14, 9, 13, 4]; // who you are until you choose: no two alike
 // Toys travel as short lists; empty seats as 0
 const BLANK = freshPlayer(), KEYS = Object.keys(BLANK);
 const pack = s => ({ ...s, players: s.players.map(p => p.roster || p.present ? KEYS.map(k => p[k]) : 0) });
@@ -25,14 +25,15 @@ export class Game {
 		this.seats = Array.from({ length: MAX }, () => ({ taken: false, here: false, ready: false, skin: 0 }));
 		this.phase = 'off'; this.seat = -1; this.room = 0; this.code = ''; this.host = false;
 		this.pics = new Map(); // id -> { name, data }: characters people in this room brought along
-		this.size = 2; const first = forGroup(0, 2); this.tip = first.tip; this.sim = new Sim(parseRoom(first.text));
+		this.size = 2; const first = forGroup(0, 2); this.tip = first.tip; this.acts = first.acts; this.sim = new Sim(parseRoom(first.text));
+		this.party = 2; this.menu = { chapter: -1, likes: {} }; // how many are expected; what the picture menu shows and who likes what (seat -> card)
 		this.guests = []; this.pending = []; this.seq = 0; this.time = 0; this.clearedAt = 0;
 		this.stats = { fixes: 0, sum: 0, most: 0 };
 		this.lag = 0; this.loss = 0; // for tests
 		this.from = this.sim.s.players.map(p => ({ x: p.x, y: p.y })); this.off = this.from.map(() => ({ x: 0, y: 0 })); this.travelFrom = [];
 	}
 	// Every level has its own version for every number of friends
-	load(room, size) { const l = forGroup(room, size); this.room = room; this.size = size; this.tip = l.tip; this.sim = new Sim(parseRoom(l.text), this.sim.s.attempt); }
+	load(room, size) { const l = forGroup(room, size); this.room = room; this.size = size; this.tip = l.tip; this.acts = l.acts; this.sim = new Sim(parseRoom(l.text), this.sim.s.attempt); }
 	here() { return Math.max(2, this.seats.filter(s => s.here).length); }
 
 	// ---- Meeting up
@@ -149,6 +150,7 @@ export class Game {
 		if (m.t === 'pic') this.takePic(c, m);
 		if (m.t === 'skin') this.setSkin(c.seat, m.skin);
 		if (m.t === 'ready') this.setReady(c.seat, !!m.ready);
+		if (m.t === 'like') this.like(m.at, c.seat);
 		if (m.t === 'restart' && c.seat >= 0) this.restart(false);
 		if (m.t === 'say' && c.seat >= 0 && [0, 1, 2, 3].includes(m.k) && performance.now() - (c.said || 0) > 250) { c.said = performance.now(); this.spread(c.seat, m.k); }
 		if (m.t === 'in' && this.phase === 'playing' && m.a === this.sim.s.attempt && m.r === this.room && Array.isArray(m.c)) for (const k of m.c.slice(0, 10)) {
@@ -159,9 +161,10 @@ export class Game {
 	seatGuest(c) {
 		// A disconnected friend gets the same place back; new friends sit down between rooms
 		let i = this.seats.findIndex(s => s.taken && !s.here && s.token === c.token);
-		if (i < 0 && this.phase === 'lobby') i = this.seats.findIndex(s => !s.taken);
+		if (i < 0 && this.open()) i = this.seats.findIndex(s => !s.taken);
 		if (i >= 0) { c.seat = i; this.sit(i, c.token); }
 	}
+	open() { return this.phase === 'lobby' || this.phase === 'menu'; }
 	sit(i, who) {
 		const s = this.seats[i];
 		if (!s.taken) { const mine = [...this.pics.keys()]; Object.assign(s, { skin: mine.length ? mine[i % mine.length] : FIRST[i], ready: false }); }
@@ -175,7 +178,8 @@ export class Game {
 		if (c.seat >= 0) {
 			this.seats[c.seat].here = false;
 			this.sim.leave(c.seat);
-			if (this.phase === 'lobby') this.free(c.seat);
+			if (this.open()) this.free(c.seat);
+			delete this.menu.likes[c.seat];
 		}
 		this.share();
 	}
@@ -192,9 +196,10 @@ export class Game {
 	share() {
 		if (!this.host) return;
 		const seats = this.seats.map(({ taken, here, ready, skin }) => ({ taken, here, ready, skin }));
-		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, s: pack(this.sim.s) });
+		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, party: this.party, menu: this.menu, s: pack(this.sim.s) });
 		this.changed();
 	}
+	setParty(n) { if (this.host && this.phase === 'lobby') { this.party = Math.max(2, Math.min(MAX, n)); this.share(); } }
 	canStart() { const here = this.seats.filter(s => s.here); return this.phase === 'lobby' && here.length > 1 && here.every((s, i) => s.ready || s === this.seats[0]); }
 	begin(room, phase) {
 		for (let i = 0; i < MAX; ++i) if (this.seats[i].taken && !this.seats[i].here) this.free(i);
@@ -206,9 +211,17 @@ export class Game {
 		this.seats.forEach((s, i) => { if (s.here) this.sim.join(i); });
 		this.restart(true, true);
 	}
-	start() { if (this.canStart()) this.begin(this.room, 'playing'); }
-	choose(room) { if (this.host && this.phase === 'lobby') { const ready = this.seats.map(s => s.ready); this.begin(room, 'lobby'); this.seats.forEach((s, i) => s.ready = ready[i]); this.share(); } }
-	next() { const more = this.room + 1 < LEVELS.length; this.begin(more ? this.room + 1 : 0, more ? 'playing' : 'lobby'); }
+	start() { if (this.canStart()) this.toMenu(-1); }
+	// The picture menu: everybody sees it, everybody can point at a card, the host opens it. chapter -1 shows all chapters
+	toMenu(chapter) { if (!this.host) return; this.menu = { chapter, likes: {} }; if (this.phase === 'menu') this.share(); else this.begin(this.room, 'menu'); }
+	enter(room) { if (this.host && this.phase === 'menu' && LEVELS[room] && this.seats.filter(s => s.here).length > 1) this.begin(room, 'playing'); }
+	like(at, seat = this.seat) {
+		if (!this.host) { this.send(this.link, { t: 'like', at }); return; }
+		if (this.phase !== 'menu' || !(seat >= 0) || !Number.isInteger(at) || at < 0 || at >= LEVELS.length) return;
+		if (this.menu.likes[seat] === at) delete this.menu.likes[seat]; else this.menu.likes[seat] = at;
+		this.share();
+	}
+	next() { if (this.room + 1 < LEVELS.length) this.begin(this.room + 1, 'playing'); else this.toMenu(-1); }
 	toLobby() { if (this.host) this.begin(this.room, 'lobby'); }
 	restart(dropAbsent, always) {
 		if (!this.host) { this.send(this.link, { t: 'restart' }); return; }
@@ -241,7 +254,7 @@ export class Game {
 			this.link.version = m.n;
 			if (m.room !== this.room || m.size !== this.size) this.load(m.room, m.size);
 			m.s = unpack(m.s);
-			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase;
+			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase; this.party = +m.party || 2; this.menu = m.menu?.likes ? m.menu : { chapter: -1, likes: {} };
 			this.sim.s = m.s; this.snapTick = m.s.tick; this.snapTime = performance.now(); this.pending = [];
 			this.changed();
 		}

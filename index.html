@@ -24,20 +24,31 @@
 
 <section id="lobby" class="card" hidden>
 	<div class="invite"><span>Room code</span><strong id="roomcode"></strong><button id="copy">Copy invite link</button></div>
+	<div class="left">
+	<div id="party"><h2 id="partyname">How many are playing?</h2><div id="sizes" role="group" aria-labelledby="partyname"></div></div>
 	<ul id="seats"></ul>
+	<div id="upnext"><canvas id="upnextpic"></canvas><p><small id="upnextwhen"></small><b id="upnextname"></b><span id="upnextline"></span></p></div>
+	</div>
+	<div class="right">
 	<h2>Pick your character</h2>
 	<div id="skins"></div>
 	<button id="add" class="quiet">+ Add your own characters</button><input id="files" type="file" accept="image/png,image/webp" multiple hidden>
-	<div id="roompick"><label for="room">Start at</label><select id="room"></select></div>
-	<p id="howto">Move <kbd>A</kbd> <kbd>D</kbd> &nbsp; Jump <kbd>Space</kbd> &nbsp; Throw or high five <kbd>E</kbd></p>
-	<p id="made"></p>
+	<p id="howto">Move <kbd>A</kbd> <kbd>D</kbd> &nbsp; Jump <kbd>Space</kbd> &nbsp; Throw, flip a lever or high five <kbd>E</kbd></p>
+	</div>
 	<div id="start"><button id="go" class="big"></button><p id="hint" role="status"></p></div>
 </section>
 
+<section id="pick" hidden>
+	<header><button id="back"></button><div><h1 id="picktitle"></h1><p id="pickline"></p></div><ul id="crew"></ul></header>
+	<div id="cards"></div>
+	<nav id="pages" hidden><button id="prev" aria-label="Page before">‹</button><div id="dots"></div><button id="nextpage" aria-label="Next page">›</button></nav>
+	<p id="pickhint" role="status"></p>
+</section>
+
 <div id="top" hidden><b id="title"></b><span id="tip"></span><span id="score"></span></div>
-<div id="corner" hidden><button id="retry" title="Restart from the last flag (R)">Restart</button><button id="tune" title="Music (N)">Music on</button><button id="mute" title="Sound (M)">Sound on</button><button id="menu" title="Back to the lobby">Lobby</button></div>
+<div id="corner" hidden><button id="retry" title="Restart from the last flag (R)">Restart</button><button id="tune" title="Music (N)">Music on</button><button id="mute" title="Sound (M)">Sound on</button><button id="menu" title="Choose another level">Levels</button></div>
 <div id="says" hidden><button data-k="0">1 Jump!</button><button data-k="1">2 Wait</button><button data-k="2">3 Here</button><button data-k="3">4 ♥</button></div>
-<div id="touch" hidden><button data-key="left" aria-label="Left">◀</button><button data-key="right" aria-label="Right">▶</button><button data-key="act" aria-label="Throw or high five">✋</button><button data-key="jump" aria-label="Jump">▲</button></div>
+<div id="touch" hidden><button data-key="left" aria-label="Left">◀</button><button data-key="right" aria-label="Right">▶</button><button data-key="act" aria-label="Throw, flip a lever or high five">✋</button><button data-key="jump" aria-label="Jump">▲</button></div>
 <div id="chapter" hidden></div>
 <p id="banner" role="status" hidden></p>
 </body>
