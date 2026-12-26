@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Clockheap</title>
+<meta name="description" content="A teamwork game for two to eight friends. Open the link and play.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4.6' fill='%23f0b94a'/><circle cx='5' cy='5' r='2.4' fill='%23fff1d6'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<canvas id="game" aria-label="The game"></canvas>
+
+<section id="home" class="card">
+	<h1>Clockheap</h1>
+	<p>A teamwork game. Nobody gets out alone.</p>
+	<button id="host" class="big">Play with a friend</button>
+	<form id="join"><label for="code">Got a code?</label><div><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7" placeholder="ABCDE"><button>Join</button></div></form>
+	<p id="note" role="status"></p>
+</section>
+
+<section id="lobby" class="card" hidden>
+	<div class="invite"><span>Room code</span><strong id="roomcode"></strong><button id="copy">Copy invite link</button></div>
+	<ul id="seats"></ul>
+	<h2>Pick your character</h2>
+	<div id="skins"></div>
+	<button id="add" class="quiet">+ Add your own characters</button><input id="files" type="file" accept="image/png,image/webp" multiple hidden>
+	<div id="roompick"><label for="room">Start at</label><select id="room"></select></div>
+	<button id="go" class="big"></button>
+	<p id="hint" role="status"></p>
+</section>
+
+<div id="top" hidden><b id="title"></b><span id="tip"></span></div>
+<div id="corner" hidden><button id="retry" title="Restart from the last flag (R)">Restart</button><button id="mute" title="Sound (M)">Sound on</button><button id="menu" title="Back to the lobby">Lobby</button></div>
+<div id="says" hidden><button data-k="0">1 Jump!</button><button data-k="1">2 Wait</button><button data-k="2">3 Here</button><button data-k="3">4 ♥</button></div>
+<div id="touch" hidden><button data-key="left" aria-label="Left">◀</button><button data-key="right" aria-label="Right">▶</button><button data-key="jump" aria-label="Jump">▲</button></div>
+<p id="banner" role="status" hidden></p>
+</body>
+</html>
