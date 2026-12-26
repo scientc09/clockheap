@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id), names = LEVELS.map(l => l.name);
 const query = new URLSearchParams(location.search);
 
 // ---- Sound
-let audio, tune, muted = localStorage.muted === '1', quiet = localStorage.quiet === '1';
+let audio, tune, far, muted = localStorage.muted === '1', quiet = localStorage.quiet === '1';
 const sounds = {};
 async function wake() {
 	if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
@@ -16,11 +16,13 @@ async function wake() {
 	const out = audio.createGain(); out.gain.value = muted ? 0 : 1; out.connect(audio.destination); audio.out = out;
 	await Promise.all(['jump', 'land', 'click', 'item', 'door', 'restart', 'raft', 'clear', 'music'].map(async n => { try { sounds[n] = await audio.decodeAudioData(await (await fetch(`sounds/${n}.m4a`)).arrayBuffer()); } catch { /* plays without it */ } }));
 	if (!sounds.music) return;
-	tune = audio.createGain(); tune.gain.value = 0; tune.connect(out); hush();
+	tune = audio.createGain(); tune.gain.value = 0; far = audio.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 700; tune.connect(far).connect(out); hush(); mood();
 	const again = () => { const m = audio.createBufferSource(); m.buffer = sounds.music; m.connect(tune); m.onended = () => setTimeout(again, 20000); m.start(); }; // a rest between plays keeps it welcome
 	again();
 }
 function hush() { tune?.gain.setTargetAtTime(quiet ? 0 : 0.3, audio.currentTime, 1); }
+// In menus the music sounds as if it plays in the next room; in a level it opens up
+function mood() { far?.frequency.setTargetAtTime(game.phase === 'playing' ? 16000 : game.phase === 'cleared' ? 1500 : 900, audio.currentTime, 0.35); }
 function music() { quiet = !quiet; localStorage.quiet = quiet ? '1' : '0'; hush(); $('tune').textContent = quiet ? 'Music off' : 'Music on'; $('tune').classList.toggle('off', quiet); }
 $('tune').textContent = quiet ? 'Music off' : 'Music on'; $('tune').classList.toggle('off', quiet);
 function play(name, loud = 1, pitch = 1) {
@@ -90,12 +92,12 @@ async function busy(work, text) {
 $('host').onclick = () => busy(async () => { await game.startHosting(); game.setParty(+localStorage.party || 2); wear(myHat()); }, 'Opening a room…');
 $('join').onsubmit = e => { e.preventDefault(); const code = cleanCode($('code').value); code.length === 5 ? busy(async () => { await game.joinRoom(code); wear(myHat()); }, 'Joining…') : note('A code has five letters.'); };
 $('copy').onclick = async () => { const link = location.origin + location.pathname + '?room=' + game.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Copied. Send it!'; } catch { prompt('Send this link to your friend', link); } setTimeout(() => $('copy').textContent = 'Copy invite link', 2500); };
-$('go').onclick = () => { if (game.host) game.start(); else { const s = game.seats[game.seat]; if (s) game.send(game.link, { t: 'ready', ready: !s.ready }); } };
+$('go').onclick = () => { if (game.host) after(() => game.start()); else { const s = game.seats[game.seat]; if (s) game.send(game.link, { t: 'ready', ready: !s.ready }); } };
 $('retry').onclick = e => { game.restart(true); e.target.blur(); };
 $('mute').onclick = e => { mute(); e.target.blur(); };
 $('tune').onclick = e => { music(); e.target.blur(); };
-$('menu').onclick = () => { game.toMenu(isMix(game.room) ? -1 : LEVELS[game.room].chapter); };
-$('next').onclick = () => game.next(); $('again').onclick = () => game.again();
+$('menu').onclick = () => after(() => game.toMenu(isMix(game.room) ? -1 : LEVELS[game.room].chapter));
+$('next').onclick = () => after(() => game.next()); $('again').onclick = () => after(() => game.again());
 
 // Your own characters: trimmed, made smaller, kept in this browser, and shown to friends in your room only
 const saved = (() => { try { return JSON.parse(localStorage.characters || '[]'); } catch { return []; } })();
@@ -194,7 +196,7 @@ function card(cls, room, at, open) {
 	const b = make('button', cls), canvas = shoot(document.createElement('canvas'), room, game.here()); b.dataset.at = at; b.append(canvas);
 	for (const on of ['pointerenter', 'focus']) b.addEventListener(on, () => { if (moving) still(moving.canvas); moving = { canvas, t: 0 }; });
 	for (const off of ['pointerleave', 'blur']) b.addEventListener(off, () => still(canvas));
-	b.onclick = () => { play('click'); game.host ? open() : game.like(at); };
+	b.onclick = () => { game.host ? open() : game.like(at); };
 	return b;
 }
 const cogRow = n => { const c = make('span', 'cogs'); c.setAttribute('aria-label', `${n} of 3 cogs`); for (let i = 0; i < 3; ++i) c.append(make('i', i < n ? 'got' : '')); return c; };
@@ -210,20 +212,20 @@ function menu() {
 	if (key !== menuKey) {
 		menuKey = key; moving = null; const cards = [];
 		if (ch < 0) {
-			const go = card('card wide', next, next, () => game.enter(next)), t = make('span', 'words'); t.append(make('small', '', all.done ? 'Keep going' : 'Start here'), make('b', '', names[next]), make('span', '', `Chapter ${LEVELS[next].chapter + 1}: ${CHAPTERS[LEVELS[next].chapter].name}`)); go.append(t); go.style.setProperty('--tone', TONES[LEVELS[next].chapter]); cards.push(go);
+			const go = card('card wide', next, next, () => after(() => game.enter(next))), t = make('span', 'words'); t.append(make('small', '', all.done ? 'Keep going' : 'Start here'), make('b', '', names[next]), make('span', '', `Chapter ${LEVELS[next].chapter + 1}: ${CHAPTERS[LEVELS[next].chapter].name}`)); go.append(t); go.style.setProperty('--tone', TONES[LEVELS[next].chapter]); cards.push(go);
 			CHAPTERS.forEach((c, k) => {
-				const first = LEVELS.findIndex(l => l.chapter === k), n = c.levels.length, done = progress(size, k), b = card('card chapter', first + [6, 9, 3, 2, 1, 4, 5, 6][k], first, () => game.toMenu(k)), t = make('span', 'words'), bar = make('span', 'bar'); b.style.setProperty('--tone', TONES[k]);
+				const first = LEVELS.findIndex(l => l.chapter === k), n = c.levels.length, done = progress(size, k), b = card('card chapter', first + [6, 9, 3, 2, 1, 4, 5, 6][k], first, () => after(() => game.toMenu(k))), t = make('span', 'words'), bar = make('span', 'bar'); b.style.setProperty('--tone', TONES[k]);
 				bar.style.setProperty('--part', done.done / n); t.append(make('b', '', c.name), make('span', 'line', c.line), bar, make('span', 'count', `${done.done} / ${n} levels, ${done.cogs} / ${n * 3} cogs`)); b.append(make('i', 'badge', k + 1), prize(0, `${golds(size, k)} / ${n}`), t); cards.push(b);
 			});
 			// The second page: levels nobody has seen before
 			(game.menu.mixes || []).forEach((n, k) => {
-				const l = levelOf(n), like = LEVELS.findIndex(q => q.chapter === l.chapter) + 7 + k, b = card('card mix', like, n, () => game.enter(n)), t = make('span', 'words'), r = record(n, size); b.style.setProperty('--tone', TONES[l.chapter]);
+				const l = levelOf(n), like = LEVELS.findIndex(q => q.chapter === l.chapter) + 7 + k, b = card('card mix', like, n, () => after(() => game.enter(n))), t = make('span', 'words'), r = record(n, size); b.style.setProperty('--tone', TONES[l.chapter]);
 				t.append(make('small', '', ['Level of the day', 'Quick surprise', 'Big surprise', 'Wild surprise'][k]), make('b', '', l.name), make('span', '', r ? `Done in ${seconds(r.t)}` : ['The same for everybody, new tomorrow', 'Two puzzles, a minute or so', 'Four puzzles in a row', 'Six puzzles. Good luck!'][k])); b.append(t); cards.push(b);
 			});
 		}
 		else LEVELS.forEach((l, i) => {
 			if (l.chapter !== ch) return;
-			const b = card('card level' + (i === next ? ' next' : ''), i, i, () => game.enter(i)); b.style.setProperty('--tone', TONES[ch]); const r = record(i, size), t = make('span', 'words'), foot = make('span', 'foot'); const time = make('span', '', r ? seconds(r.t) : i === next ? 'Up next' : 'New'), k = r ? medalOf(i, size, r.t) : -1; if (k > 0) time.prepend(medal(k)); foot.append(time, cogRow(r?.c || 0)); t.append(make('b', '', l.name), foot); b.append(make('i', 'badge', i - LEVELS.findIndex(q => q.chapter === ch) + 1), ...parOf(i, size) ? [k === 0 ? prize(0) : prize(k > 0 ? k - 1 : 0, `${MEDALS[k > 0 ? k - 1 : 0][0]} ${limitOf(i, size, k > 0 ? k - 1 : 0)} s`)] : [], t); if (r) b.classList.add('done'); cards.push(b);
+			const b = card('card level' + (i === next ? ' next' : ''), i, i, () => after(() => game.enter(i))); b.style.setProperty('--tone', TONES[ch]); const r = record(i, size), t = make('span', 'words'), foot = make('span', 'foot'); const time = make('span', '', r ? seconds(r.t) : i === next ? 'Up next' : 'New'), k = r ? medalOf(i, size, r.t) : -1; if (k > 0) time.prepend(medal(k)); foot.append(time, cogRow(r?.c || 0)); t.append(make('b', '', l.name), foot); b.append(make('i', 'badge', i - LEVELS.findIndex(q => q.chapter === ch) + 1), ...parOf(i, size) ? [k === 0 ? prize(0) : prize(k > 0 ? k - 1 : 0, `${MEDALS[k > 0 ? k - 1 : 0][0]} ${limitOf(i, size, k > 0 ? k - 1 : 0)} s`)] : [], t); if (r) b.classList.add('done'); cards.push(b);
 		});
 		// Never more than nine on a page; swipe, scroll or use the arrows for the next one
 		const pages = []; for (let i = 0; i < cards.length; i += 9) { const g = make('div', 'page' + (ch >= 0 ? '' : i ? ' mixes' : ' chapters')); g.append(...cards.slice(i, i + 9)); pages.push(g); }
@@ -237,7 +239,7 @@ function turn(n) { $('cards').scrollTo({ left: n * $('cards').clientWidth, behav
 function turned() { const n = page(), all = $('dots').children; if (game.menu.chapter < 0) $('picktitle').textContent = n ? 'Surprise levels' : 'Choose a chapter'; [...all].forEach((d, i) => d.setAttribute('aria-current', i === n)); $('prev').disabled = n < 1; $('nextpage').disabled = n >= all.length - 1; }
 $('cards').addEventListener('scroll', turned); $('prev').onclick = () => turn(page() - 1); $('nextpage').onclick = () => turn(page() + 1);
 $('cards').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && Math.abs(e.deltaY) > 12 && performance.now() - (turn.last || 0) > 450) { turn.last = performance.now(); turn(page() + Math.sign(e.deltaY)); } }, { passive: true });
-$('back').onclick = () => game.menu.chapter < 0 ? game.toLobby() : game.toMenu(-1);
+$('back').onclick = () => after(() => game.menu.chapter < 0 ? game.toLobby() : game.toMenu(-1));
 // Arrow keys walk over the cards
 $('cards').addEventListener('keydown', e => {
 	const all = [...$('cards').querySelectorAll('.card')], at = document.activeElement, d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code]; if (!d || !all.includes(at)) return;
@@ -245,8 +247,22 @@ $('cards').addEventListener('keydown', e => {
 	const to = all.filter(b => b !== at).map(b => { const [x, y] = mid(b.getBoundingClientRect()), along = (x - ax) * d[0] + (y - ay) * d[1], off = Math.abs((x - ax) * d[1]) + Math.abs((y - ay) * d[0]); return { b, along, far: along + off * 3 }; }).filter(q => q.along > 10).sort((p, q) => p.far - q.far)[0]; to?.b.focus();
 });
 for (let n = 2; n <= game.seats.length; ++n) { const b = make('button', '', n); b.setAttribute('aria-label', n + ' players'); b.onclick = () => { localStorage.party = n; game.setParty(n); }; $('sizes').append(b); }
+// ---- The curtain between two screens. It falls first, the host changes the screen behind it, and the change lifts it again
+const CLOSE = 260; let shutAt = 0, scene = '';
+function drop() { if (shutAt) return; shutAt = performance.now(); $('curtain').className = 'shut'; clearTimeout(drop.late); drop.late = setTimeout(lift, 1400); play('raft', 0.25, 1.7); } // never stays down
+function lift() { if (!shutAt) return; shutAt = 0; clearTimeout(drop.late); $('curtain').className = 'open'; }
+function after(change) { if (shutAt) return; game.cue(); setTimeout(change, CLOSE); }
+function raise() {
+	const now = [game.phase === 'cleared' || game.phase === 'lost' ? 'playing' : game.phase, game.phase === 'menu' ? game.menu.chapter : game.phase === 'lobby' || game.phase === 'off' ? '' : game.room].join(); 
+	if (now !== scene || (shutAt && game.phase === 'playing')) { scene = now; const wait = shutAt ? Math.max(0, CLOSE + 40 - (performance.now() - shutAt)) : 0; if (shutAt) setTimeout(lift, wait); }
+}
+game.curtain = drop;
+// Every button answers to the hand
+document.addEventListener('click', e => { const b = e.target.closest?.('button'); if (b && !b.closest('#touch, #says')) play('click', 0.6, b.classList.contains('big') ? 0.9 : 1.25); });
+document.addEventListener('pointerover', e => { const b = e.pointerType === 'mouse' && e.target.closest?.('button:not(:disabled)'); if (b && !b.contains(e.relatedTarget)) play('click', 0.1, 1.9); });
 let upKey = '';
 function refresh() {
+	raise(); mood();
 	if (game.phase !== 'cleared') result = null; else if (!result) finish(); $('done').hidden = game.phase !== 'cleared'; $('done').classList.toggle('guest', !game.host);
 	const p = game.phase, inRoom = p === 'playing' || p === 'cleared' || (p === 'lost');
 	$('home').hidden = p !== 'off'; $('lobby').hidden = p !== 'lobby'; $('pick').hidden = p !== 'menu'; if (p === 'menu') menu(); else menuKey = '';
@@ -257,6 +273,8 @@ function refresh() {
 	if (p !== 'cleared') refresh.intro = p === 'playing' ? game.room : -1;
 	if (opening) { const ch = CHAPTERS[l.chapter]; $('chapter').replaceChildren(...[['small', `Chapter ${l.chapter + 1}`], ['b', ch.name], ['span', ch.line]].map(([tag, words]) => { const x = document.createElement(tag); x.textContent = words; return x; })); $('chapter').hidden = false; $('chapter').getAnimations().forEach(a => { a.cancel(); a.play(); }); }
 	if (!inRoom) $('chapter').hidden = true;
+	// The name of the level, for a moment
+	const start = p === 'playing' ? game.room + '|' + game.sim.r.name : ''; if (start && start !== refresh.start && !opening) { $('ready').replaceChildren(make('b', '', names[game.room] ?? l.name)); $('ready').hidden = false; $('ready').getAnimations({ subtree: true }).forEach(a => { a.cancel(); a.play(); }); } if (!start || opening) $('ready').hidden = true; if (p !== 'lost') refresh.start = start;
 	const missing = game.seats.some(s => s.taken && !s.here);
 	const words = p === 'lost' ? 'Connection lost. Getting you back in…' : p === 'playing' && game.seat < 0 ? 'They are in the middle of a room. You join at the next one.' : p === 'playing' && missing ? 'A friend lost connection. Their place is kept.' + (game.host ? ' Restart to go on without them.' : '') : '';
 	$('banner').hidden = !words; $('banner').textContent = words;
@@ -302,14 +320,15 @@ function refresh() {
 // ---- Clocks. The game runs with the screen; a worker keeps the host's room going when its tab is in the background.
 let last = performance.now();
 function advance() { const now = performance.now(), dt = Math.min((now - last) / 1000, 0.25); last = now; if (game.phase !== 'off') game.run(dt, keys); return dt; }
-function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) { $('score').textContent = score.old = words; tip(); aim(s.total); } }
+function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) { const n = cogsOf(s.cogs); if (n > (score.n ?? 0)) nudge($('score')); score.n = n; $('score').textContent = score.old = words; tip(); aim(s.total); } }
 // The medal you still have, and how long you have it for
+const nudge = x => x.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 380, delay: 420, easing: 'cubic-bezier(.2, 1.5, .4, 1)' });
 let aimed = '';
 function aim(t) {
 	const k = medalOf(game.room, game.size, t); $('goal').hidden = k < 0; if (k < 0) { aimed = ''; return; }
 	const end = k < 2 && limitOf(game.room, game.size, k), from = k === 1 ? limitOf(game.room, game.size, 0) : 0, key = k + '|' + game.room;
 	if (key !== aimed) { aimed = key; $('goalmedal').replaceChildren(medal(k)); $('goal').style.setProperty('--tone', MEDALS[k][2]); }
-	$('goalwords').textContent = end ? `${MEDALS[k][0]} ${Math.max(0, Math.ceil(end - t / 60))} s left` : 'Bronze'; $('goalbar').hidden = !end; $('goalbar').style.setProperty('--part', end ? Math.max(0, (end - t / 60) / (end - from)) : 0);
+	$('goalwords').textContent = end ? `${MEDALS[k][0]} ${Math.max(0, Math.ceil(end - t / 60))} s left` : 'Bronze'; $('goal').classList.toggle('hurry', !!end && end - t / 60 < 5); $('goalbar').hidden = !end; $('goalbar').style.setProperty('--part', end ? Math.max(0, (end - t / 60) / (end - from)) : 0);
 }
 // Tells the picture how much of the screen the touch buttons take
 let spots = [];
@@ -329,7 +348,7 @@ function peek() {
 new ResizeObserver(frameUp).observe($('top')); addEventListener('resize', frameUp);
 // The hint for the puzzle you stand at, or else the next one
 function tip() { const acts = game.acts, x = game.sim.s.players[Math.max(0, game.seat)].x, at = acts ? acts.findLastIndex(a => a.from <= x) : 0, words = acts?.slice(Math.max(0, at)).find(a => a.tip)?.tip ?? game.tip ?? ''; if ($('tip').textContent !== words) $('tip').textContent = words; }
-(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); peek(); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
+(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); peek(); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result && !result.cued && performance.now() - result.at > REST - 320 && game.host) { result.cued = true; game.cue(); } if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
 new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)']))).onmessage = () => { if (document.hidden) advance(); };
 addEventListener('resize', () => { for (const q of shots.values()) { q.pic = null; q.drawn = -1; } });
 addEventListener('pagehide', () => { game.link?.close(); });

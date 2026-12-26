@@ -234,6 +234,8 @@ export class Game {
 	}
 	again() { if (this.host && this.phase === 'cleared') this.begin(this.room, 'playing'); }
 	next() { if (isMix(this.room)) this.toMenu(-1); else if (this.room + 1 < LEVELS.length) this.begin(this.room + 1, 'playing'); else this.toMenu(-1); }
+	// Everybody's curtain falls at the same moment
+	cue() { if (this.host) { this.curtain?.(); for (const c of this.guests) this.send(c, { t: 'cue' }); } }
 	toLobby() { if (this.host) this.begin(this.room, 'lobby'); }
 	restart(dropAbsent, always) {
 		if (!this.host) { this.send(this.link, { t: 'restart' }); return; }
@@ -259,6 +261,7 @@ export class Game {
 	// ---- Everybody else
 	fromHost(m) {
 		if (m.t === 'pic') this.takePic(this.link, m);
+		if (m.t === 'cue') this.curtain?.();
 		if (m.t === 'say' && Number.isInteger(m.i) && Number.isInteger(m.k)) this.heard?.(m.i, m.k);
 		if (m.t === 'lobby' && Array.isArray(m.seats) && m.seats.length === MAX && levelOf(m.room) && Number.isInteger(m.size) && m.size > 1 && m.size <= MAX) {
 			if (m.n <= (this.link.version || 0)) return; // an older one that arrived late

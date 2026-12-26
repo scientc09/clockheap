@@ -7,7 +7,10 @@
 <meta name="description" content="A teamwork game for two to ten friends. Open the link and play.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4.6' fill='%23f0b94a'/><circle cx='5' cy='5' r='2.4' fill='%23fff1d6'/></svg>">
 <meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="studio.css">
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
 <script type="module" src="main.js" onerror="if (!sessionStorage.again) { sessionStorage.again = 1; location.reload(); } else document.getElementById('note').textContent = 'The game did not load all the way. Please reload the page.'"></script>
 </head>
@@ -15,7 +18,7 @@
 <canvas id="game" aria-label="The game"></canvas>
 
 <section id="home" class="card">
-	<h1>Clockheap</h1>
+	<h1 id="logo" aria-label="Clockheap"><span style="--n:0" aria-hidden="true">C</span><span style="--n:1" aria-hidden="true">l</span><i style="--n:2" aria-hidden="true"><svg viewBox="-50 -50 100 100"><g><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(0)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(45)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(90)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(135)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(180)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(225)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(270)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(315)"/><circle r="37"/></g><circle class="hub" r="15"/></svg></i><span style="--n:3" aria-hidden="true">c</span><span style="--n:4" aria-hidden="true">k</span><span style="--n:5" aria-hidden="true">h</span><span style="--n:6" aria-hidden="true">e</span><span style="--n:7" aria-hidden="true">a</span><span style="--n:8" aria-hidden="true">p</span></h1>
 	<p>A teamwork game. Nobody gets out alone.</p>
 	<button id="host" class="big">Play with a friend</button>
 	<form id="join"><label for="code">Got a code?</label><div><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7" placeholder="ABCDE"><button>Join</button></div></form>
@@ -52,6 +55,7 @@
 <div id="touch" hidden><button data-key="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M16 5v14L5 12z"/></svg></button><button data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><button data-key="act" aria-label="Throw, flip a lever or high five">✋</button><button data-key="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M5 16h14L12 5z"/></svg></button></div>
 <div id="says" hidden><button data-k="0"><i>1&nbsp;</i>Jump!</button><button data-k="1"><i>2&nbsp;</i>Wait</button><button data-k="2"><i>3&nbsp;</i>Here</button><button data-k="3"><i>4&nbsp;</i>♥</button></div>
 <div id="chapter" hidden></div>
+<div id="ready" hidden></div>
 <section id="done" class="card" hidden role="status">
 	<h1 id="donename"></h1><ul id="medals"></ul><p id="doneline"></p>
 	<ul id="awards"></ul>
@@ -60,5 +64,6 @@
 	<div id="onward"><button id="again">Play it again</button><button id="next" class="big">Next</button></div>
 </section>
 <p id="banner" role="status" hidden></p>
+<div id="curtain" aria-hidden="true"><i></i><i></i><i></i><b><svg viewBox="-50 -50 100 100"><g><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(0)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(45)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(90)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(135)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(180)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(225)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(270)"/><rect x="-10" y="-49" width="20" height="24" rx="5" transform="rotate(315)"/><circle r="37"/></g><circle class="hub" r="15"/></svg></b></div>
 </body>
 </html>

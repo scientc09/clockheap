@@ -3,8 +3,9 @@ import { forGroup, levelOf } from './levels.js';
 import { drawHat } from './hats.js';
 import { CARRIED, DT, H, MAX, NONE, Sim, parseRoom } from './sim.js';
 // Words in the picture sit in the middle by the height of their capitals; browsers disagree about 'middle'
-const ruler = document.createElement('canvas').getContext('2d'); ruler.font = '700 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
-const CAP = ruler.measureText('H').actualBoundingBoxAscent / 200, widths = new Map(), wideOf = words => { if (!widths.has(words)) widths.set(words, ruler.measureText(words).width / 100); return widths.get(words); };
+const ruler = document.createElement('canvas').getContext('2d'); ruler.font = '700 100px Fredoka, ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+let CAP = ruler.measureText('H').actualBoundingBoxAscent / 200; const widths = new Map(), wideOf = words => { if (!widths.has(words)) widths.set(words, ruler.measureText(words).width / 100); return widths.get(words); };
+document.fonts?.load(ruler.font).then(() => { ruler.font = ruler.font; CAP = ruler.measureText('H').actualBoundingBoxAscent / 200; widths.clear(); }, () => {}); // measured again once the real letters are here
 export const COLOURS = ['#ff7a66', '#5db4ff', '#ffd05a', '#7ed67e', '#c795ff', '#ffa552', '#5fe0cf', '#ff9ac4', '#d8b08a', '#b9c6d6'];
 export const NAMES = ['Tock the drum', 'Spindle the spool', 'Dindle the bell', 'Whirl the top',
 	'Badtz-Maru', 'Chairoikoguma', 'Cinnamoroll', 'Hello Kitty', 'Keroppi', 'Kiiroitori', 'Korilakkuma', 'Kuromi', 'My Melody', 'Pochacco', 'Pompompurin', 'Rilakkuma'];
@@ -32,8 +33,8 @@ const themeOf = room => THEMES[levelOf(room).chapter];
 export class View {
 	constructor(canvas, game, play) {
 		this.c = canvas; this.g = canvas.getContext('2d'); this.game = game; this.play = play;
-		this.cam = null; this.bits = []; this.says = []; this.toys = Array.from({ length: MAX }, () => ({ squash: 0, turn: 1 })); this.images = new Map(); this.levers = []; this.door = 0; this.clock = 0;
-		this.words = []; this.tilt = []; this.dark = 0; this.shade = document.createElement('canvas'); this.glows = new Map(); this.fixed = null;
+		this.cam = null; this.bits = []; this.says = []; this.toys = Array.from({ length: MAX }, () => ({ squash: 0, v: 0, turn: 1, step: 0 })); this.images = new Map(); this.levers = []; this.door = 0; this.clock = 0;
+		this.words = []; this.tilt = []; this.dark = 0; this.shade = document.createElement('canvas'); this.glows = new Map(); this.fixed = null; this.shake = 0; this.flies = []; this.party = 0;
 		game.heard = (i, k) => { this.says = this.says.filter(s => s.i !== i); this.says.push({ i, k, age: 0 }); play('click'); };
 	}
 	image(id) {
@@ -49,6 +50,8 @@ export class View {
 	}
 	burst(x, y, n, colours, up = 5) { if (this.bits.length < 220) for (let i = 0; i < n; ++i) this.bits.push({ x, y, vx: (Math.random() - 0.5) * 8, vy: Math.random() * up + 1, age: 0, life: 0.6 + Math.random() * 0.7, c: colours[i % colours.length], s: 0.08 + Math.random() * 0.1 }); }
 
+	// Dust along the floor
+	puff(x, y, n) { if (!calm.matches && this.bits.length < 220) for (let i = 0; i < n; ++i) { const way = i % 2 ? 1 : -1; this.bits.push({ x: x + way * 0.2, y: y + 0.05, vx: way * (0.8 + Math.random() * 2.2), vy: 0.4 + Math.random() * 1.2, age: 0, life: 0.3 + Math.random() * 0.25, c: '#e9eeff', s: 0.09 + Math.random() * 0.12, dust: 1 }); } }
 	float(words, x, y) { this.words.push({ words, x, y, age: 0 }); }
 
 	// Compares this moment with the last one and answers with a sound and a little movement
@@ -58,13 +61,13 @@ export class View {
 			s.players.forEach((p, i) => {
 				const q = o.players[i], t = this.toys[i];
 				if (!p.present) return;
-				if (p.vy > 8 && q.vy < 5) { this.play('jump', i === this.game.seat ? 1 : 0.4); t.squash = 0.16; }
-				if (p.support !== NONE && q.support === NONE && q.vy < -5) { this.play('land', i === this.game.seat ? 1 : 0.4); t.squash = -0.2; this.burst(p.x, p.y, 5, [CREAM], 2); }
+				if (p.vy > 8 && q.vy < 5) { this.play('jump', i === this.game.seat ? 1 : 0.4); t.squash = 0.2; this.puff(p.x, p.y, 4); }
+				if (p.support !== NONE && q.support === NONE && q.vy < -5) { this.play('land', i === this.game.seat ? 1 : 0.4); t.squash = Math.max(-0.32, q.vy * 0.018); this.puff(p.x, p.y, q.vy < -13 ? 10 : 6); }
 				if (p.inExit && !q.inExit) { this.play('door'); this.burst(p.x, p.y + 0.5, 12, [COLOURS[i], CREAM]); }
 			});
 			if (s.collected && !o.collected) { const a = o.item; this.play('item'); this.burst(a.x, a.y, 26, [BRASS, CREAM, CORAL], 7); }
 			if (s.active !== o.active) this.play('click');
-			m.r.cogs.forEach((k, n) => { if ((s.cogs & ~o.cogs) >> n & 1) { const have = [0, 1, 2].filter(b => s.cogs >> b & 1).length; this.play('item', 0.8, 0.9 + have * 0.15); this.burst(k.x + 0.3, k.y + 0.3, 18, [BRASS, '#ffd777', CREAM], 6); this.float(`${have} of 3`, k.x + 0.3, k.y + 1); } });
+			m.r.cogs.forEach((k, n) => { if ((s.cogs & ~o.cogs) >> n & 1) { const have = [0, 1, 2].filter(b => s.cogs >> b & 1).length; this.play('item', 0.8, 0.9 + have * 0.15); this.burst(k.x + 0.3, k.y + 0.3, 18, [BRASS, '#ffd777', CREAM], 6); this.flies.push({ x: k.x + 0.3, y: k.y + 0.3, age: 0 }); this.float(`${have} of 3`, k.x + 0.3, k.y + 1); } });
 			if (s.throws > o.throws) { this.play('jump', 1, 0.75); s.players.forEach((p, i) => { if (p.thrown && !o.players[i].thrown) { this.toys[i].squash = 0.3; this.burst(p.x, p.y, 10, [CREAM, COLOURS[i]], 3); } }); }
 			if (s.launches > o.launches) { this.play('raft', 1, 1.3); s.players.forEach((p, i) => { if (p.vy > 14 && o.players[i].vy < 5) { this.toys[i].squash = 0.35; this.burst(p.x, p.y, 14, [CREAM, COLOURS[i]], 4); } }); }
 			if (s.slings > o.slings) { this.play('raft', 1, 1.5); s.players.forEach((p, i) => { if (p.vy > 13 && o.players[i].vy < 8) { this.toys[i].squash = 0.35; this.burst(p.x, p.y, 14, [CORAL, CREAM], 4); this.float('Boing!', p.x, p.y + 1.6); } }); }
@@ -73,8 +76,11 @@ export class View {
 			s.chase.forEach((v, n) => { if (v && !o.chase[n]) { this.play('raft', 1, 0.55); const p = s.players.find(q => q.present) ?? s.players[0]; this.float('Run!', p.x, p.y + 2.2); } });
 			if (s.flag > o.flag) { const f = m.r.flags[s.flag - 1]; this.play('door'); this.burst(f.x + 0.4, f.y + 2, 24, COLOURS, 6); this.float('Checkpoint!', f.x + 0.5, f.y + 2.7); }
 		}
-		else if (o && o.room === this.game.room && s.attempt > o.attempt && this.game.phase === 'playing') this.play('restart');
-		if (s.cleared && o && !o.cleared) { this.play('clear'); for (const p of s.players) if (p.present) this.burst(m.r.exit.x + 0.7, m.r.exit.y + 1.5, 30, COLOURS, 9); }
+		else if (o && o.room === this.game.room && s.attempt > o.attempt && this.game.phase === 'playing') { // everybody pops where they were, and pops up again at the flag
+			this.play('restart'); this.shake = 1;
+			s.players.forEach((p, i) => { if (!p.present) return; const q = o.players[i]; this.burst(q.x, q.y + 0.5, 10, [COLOURS[i], CREAM], 5); this.puff(p.x, p.y, 5); this.toys[i].squash = 0.4; });
+		}
+		if (s.cleared && o && !o.cleared) { this.play('clear'); this.party = 1.8; for (const p of s.players) if (p.present) this.burst(m.r.exit.x + 0.7, m.r.exit.y + 1.5, 30, COLOURS, 9); }
 		this.old = { room: this.game.room, attempt: s.attempt, players: s.players.map(p => ({ ...p })), collected: s.collected, active: s.active, chase: s.chase, raftLevel: s.raftLevel, flag: s.flag, cogs: s.cogs, throws: s.throws, slings: s.slings, launches: s.launches, fives: s.fives, cleared: s.cleared, item: m.itemAt() };
 	}
 
@@ -96,6 +102,7 @@ export class View {
 		const wide = here.length ? Math.min(Math.max(near, x1 - x0 + (upright ? 4 : 9), (y1 - y0 + 6) * aspect, 7.6 * aspect), Math.max(b.w, b.h * aspect)) : b.w, tall = wide / aspect;
 		const keep = (v, low, size, half) => size <= half * 2 ? low + size / 2 : Math.max(low + half, Math.min(low + size - half, v));
 		const up = aspect > 2.2 ? 2.2 : 1.6, goal = { x: keep(here.length ? (x0 + x1) / 2 : b.x + b.w / 2, b.x, b.w, wide / 2), y: keep(here.length ? (y0 + y1) / 2 + up : 3, b.y + 0.8, b.h, tall / 2), w: wide };
+		const title = game.phase === 'off'; if (title) { goal.w = w < h ? 9 : 17; goal.x = 9.5; goal.y = goal.w / aspect * 0.35; this.cam = { ...goal }; }
 		if (!this.cam || this.camRoom !== game.room) { this.cam = { ...goal }; this.camRoom = game.room; }
 		if (this.fixed) this.cam = this.fixed; else for (const k of ['x', 'y', 'w']) this.cam[k] = ease(this.cam[k], goal[k], dt, k === 'w' ? 2.5 : 5);
 		const cam = this.cam, z = w / cam.w;
@@ -114,11 +121,12 @@ export class View {
 		g.globalAlpha = 1;
 		each(3.1, 0.5, (n, x, up) => { const y = h * (0.1 + 0.8 * Math.abs(Math.sin(n * 7.7))) + up + Math.sin(still * 0.4 + n) * z * 0.3; this.glow(x, y, z * (0.12 + 0.1 * Math.abs(Math.sin(n * 3.3))), theme.edge, 0.5); }, still * 0.08); // dust in the light
 		// From here on: tiles, y up
-		g.setTransform(z, 0, 0, -z, w / 2 - cam.x * z, mid + cam.y * z);
+		this.shake = ease(this.shake, 0, dt, 9); const jolt = calm.matches || this.shake < 0.02 ? 0 : this.shake * 0.13 * z;
+		g.setTransform(z, 0, 0, -z, w / 2 - cam.x * z + Math.sin(this.clock * 71) * jolt, mid + cam.y * z + Math.cos(this.clock * 83) * jolt);
 		const box = (q, colour, round = 0) => { g.fillStyle = colour; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, round); g.fill(); };
 		const disc = (x, y, rx, colour, ry = rx) => { g.fillStyle = colour; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); };
 		const line = (ax, ay, bx, by, width, colour) => { g.strokeStyle = colour; g.lineWidth = width; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); };
-		const text = (words, x, y, size, colour) => { g.save(); g.translate(x, y); g.scale(1, -1); g.fillStyle = colour; g.font = `700 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(words, 0, size * CAP); g.restore(); };
+		const text = (words, x, y, size, colour) => { g.save(); g.translate(x, y); g.scale(1, -1); g.fillStyle = colour; g.font = `700 ${size}px Fredoka, ui-rounded, "SF Pro Rounded", system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(words, 0, size * CAP); g.restore(); };
 
 		const seen = q => q.x < cam.x + cam.w / 2 + 1 && q.x + q.w > cam.x - cam.w / 2 - 1;
 		const chip = (words, x, y, size = 0.42, colour = WHITE, rim = '#ffffff30') => { const half = wideOf(words) * size / 2 + 0.25; box({ x: x - half, y: y - size * 0.78, w: half * 2, h: size * 1.56 }, GLASS, size * 0.6); g.strokeStyle = rim; g.lineWidth = 0.04; g.stroke(); text(words, x, y, size, colour); };
@@ -304,9 +312,11 @@ export class View {
 			for (let i = 0; i < 4; ++i) disc(at.x, at.y + bob - 0.22 + i * 0.15, 0.32 - i * 0.05, i % 2 ? '#ffd777' : BRASS, 0.09);
 			if (!m.itemOpen()) for (let i = -2; i <= 2; ++i) line(at.x + i * 0.26, at.y - 0.45, at.x + i * 0.26, at.y + 0.45, 0.06, WALNUT);
 		}
+		if (title) this.parade(dt, { box, disc, line, text });
 		// Confetti and dust
+		if (this.party > 0 && s.cleared) { this.party -= dt; if (!calm.matches && this.bits.length < 200) for (let i = 0; i < 2; ++i) this.bits.push({ x: cam.x + (Math.random() - 0.5) * cam.w, y: cam.y + cam.w / aspect * 0.55, vx: (Math.random() - 0.5) * 2, vy: -1, age: 0, life: 2.6, c: COLOURS[Math.random() * 10 | 0], s: 0.13 + Math.random() * 0.1, slow: 1 }); }
 		this.bits = this.bits.filter(q => (q.age += dt) < q.life);
-		for (const q of this.bits) { q.vy -= 14 * dt; q.x += q.vx * dt; q.y += q.vy * dt; g.globalAlpha = 1 - q.age / q.life; box({ x: q.x, y: q.y, w: q.s, h: q.s }, q.c, 0.03); }
+		for (const q of this.bits) { q.vy = q.slow ? Math.max(-3.2, q.vy - 5 * dt) : q.vy - (q.dust ? 2 : 14) * dt; if (q.slow) q.x += Math.sin(q.age * 5 + q.s * 90) * dt; q.x += q.vx * dt; q.y += q.vy * dt; g.globalAlpha = (1 - q.age / q.life) * (q.dust ? 0.45 : 1); if (q.dust) disc(q.x, q.y, q.s * (0.6 + q.age / q.life), q.c); else box({ x: q.x, y: q.y, w: q.s, h: q.s * (q.slow ? 0.35 + 0.65 * Math.abs(Math.sin(q.age * 7 + q.s * 50)) : 1) }, q.c, 0.03); }
 		g.globalAlpha = 1;
 		// Dark rooms: everybody keeps a small glow, and a held lamp lights it all
 		this.dark = ease(this.dark, m.lit() ? 0 : 1, dt, m.lit() ? 9 : 5);
@@ -320,9 +330,12 @@ export class View {
 			g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = this.dark; g.drawImage(q, 0, 0, w, h); g.restore();
 		}
 		this.words = this.words.filter(q => (q.age += dt) < 1.4);
-		for (const q of this.words) { g.globalAlpha = Math.min(1, (1.4 - q.age) * 2.5); const y = q.y + q.age * 0.6; g.strokeStyle = '#0c1430'; g.lineJoin = 'round'; g.save(); g.translate(q.x, y); g.scale(1, -1); g.font = '800 0.62px ui-rounded, "SF Pro Rounded", system-ui, sans-serif'; g.textAlign = 'center'; g.lineWidth = 0.16; g.strokeText(q.words, 0, 0.62 * CAP); g.restore(); text(q.words, q.x, y, 0.62, '#ffe9a8'); g.globalAlpha = 1; }
+		for (const q of this.words) { g.globalAlpha = Math.min(1, (1.4 - q.age) * 2.5); const y = q.y + q.age * 0.6; g.strokeStyle = '#0c1430'; g.lineJoin = 'round'; g.save(); g.translate(q.x, y); g.scale(1, -1); g.font = '800 0.62px Fredoka, ui-rounded, "SF Pro Rounded", system-ui, sans-serif'; g.textAlign = 'center'; g.lineWidth = 0.16; g.strokeText(q.words, 0, 0.62 * CAP); g.restore(); text(q.words, q.x, y, 0.62, '#ffe9a8'); g.globalAlpha = 1; }
 		this.says = this.says.filter(q => (q.age += dt) < 1.8);
 		for (const q of this.says) { const a = here.find(d => d.i === q.i); if (!a) continue; chip(SAY[q.k], a.x, a.y + 2.1, 0.46, WHITE, COLOURS[a.i]); }
+		// A found cog flies up to the counter
+		this.flies = this.flies.filter(q => (q.age += dt) < 0.75);
+		for (const q of this.flies) { const k = Math.min(1, q.age / 0.7), e = k * k * (3 - 2 * k), tx = cam.x, ty = cam.y + (mid - 36 * dpr) / z; this.glow(q.x + (tx - q.x) * e, q.y + (ty - q.y) * e + Math.sin(k * Math.PI) * 0.8, 0.8, '#ffd25e', 0.8); this.gear(q.x + (tx - q.x) * e, q.y + (ty - q.y) * e + Math.sin(k * Math.PI) * 0.8, 0.36 - 0.14 * k, 8, '#ffcf5c', k * 9, '#6b4a14'); }
 		g.setTransform(1, 0, 0, 1, 0, 0); if (this.edgeFor !== w + 'x' + h) { this.edgeFor = w + 'x' + h; this.edge = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.55, w / 2, h / 2, Math.hypot(w, h) * 0.56); this.edge.addColorStop(0, '#04081c00'); this.edge.addColorStop(1, '#04081c70'); } g.fillStyle = this.edge; g.fillRect(0, 0, w, h);
 	}
 
@@ -473,11 +486,23 @@ export class View {
 		g.fill(); g.fillStyle = hole; g.beginPath(); g.arc(x, y, radius * 0.36, 0, 7); g.fill();
 	}
 
+	// The title: friends run past, hop in a wave, and one gets a ride
+	parade(dt, tools) {
+		this.cast = [15, 7, 6, 11, 12, 13, 5].map(skin => ({ skin, hat: 0 })); const wide = this.cam.w + 12, reach = 1.9, on = calm.matches ? 9 : this.clock * 3;
+		this.cast.forEach((_, k) => {
+			const rides = k === 6, at = (((on + 6 - (rides ? 2 : k) * 1.45) % wide) + wide) % wide, x = this.cam.x - wide / 2 + at, u = ((x % 7) + 7) % 7 / reach, y = u < 1 && !calm.matches ? 5 * u * (1 - u) : 0, t = this.toys[k];
+			if (t.high && !y) { t.squash = -0.24; if (!rides) this.puff(x, 0, 5); } if (!t.high && y) t.squash = 0.2; t.high = y > 0;
+			const p = { vx: rides ? 0 : 3, vy: y ? (0.5 - u) * 12 : 0, support: y ? NONE : 0, facing: 1, thrown: 0 }, high = y + (rides ? 0.98 : 0); if (!rides) { this.g.globalAlpha = 0.35 - y * 0.15; tools.disc(x, 0.02, 0.4 - y * 0.1, '#04081c', 0.07); this.g.globalAlpha = 1; } this.toy({ p, i: k, x, y: high }, dt, tools);
+		});
+		this.cast = null;
+	}
 	toy({ p, i, x, y }, dt, { box, disc, line, text }) {
-		const g = this.g, t = this.toys[i], seat = this.game.seats[i], walking = Math.abs(p.vx) > 0.5 && p.support !== NONE;
-		t.squash = ease(t.squash, 0, dt, 11); t.turn = ease(t.turn, p.facing, dt, 22);
-		const stretch = t.squash + Math.max(-0.08, Math.min(0.1, p.vy * 0.008)) + (walking || calm.matches || p.support === NONE ? 0 : Math.sin(this.clock * 2.4 + i * 1.7) * 0.014), lean = walking && !calm.matches ? Math.sin(this.clock * 16 + i) * 0.07 : 0;
-		const hopping = walking && !calm.matches ? Math.abs(Math.sin(this.clock * 16 + i)) * 0.05 : 0, spin = p.thrown && !calm.matches ? -p.vy * 0.025 * p.facing : 0;
+		const g = this.g, t = this.toys[i], seat = this.cast?.[i] ?? this.game.seats[i], walking = Math.abs(p.vx) > 0.5 && p.support !== NONE;
+		// a spring, so everything settles with a little wobble
+		for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) { const b = Math.min(left, 0.008); t.v += (-520 * t.squash - 19 * t.v) * b; t.squash += t.v * b; }
+		if (walking && (t.step += dt) > 0.19) { t.step = 0; this.puff(x - Math.sign(p.vx) * 0.25, y, 1); } t.turn = ease(t.turn, p.facing, dt, 22);
+		const stretch = t.squash + Math.max(-0.08, Math.min(0.1, p.vy * 0.008)) + (walking || calm.matches || p.support === NONE ? 0 : Math.sin(this.clock * 2.4 + i * 1.7) * 0.014), lean = calm.matches ? 0 : (walking ? Math.sin(this.clock * 16 + i) * 0.06 : 0) - Math.max(-9, Math.min(9, p.vx)) * 0.011;
+		const hopping = walking && !calm.matches ? Math.abs(Math.sin(this.clock * 16 + i)) * 0.07 : 0, spin = p.thrown && !calm.matches ? -p.vy * 0.025 * p.facing : 0;
 		this.glow(x, y + 0.5, 0.95, COLOURS[i], 0.45);
 		g.save(); g.translate(x, y + hopping); g.rotate(lean + spin); g.scale((Math.abs(t.turn) < 0.15 ? 0.15 : Math.abs(t.turn)) * Math.sign(t.turn || 1) * (1 - stretch), 1 + stretch);
 		const im = (typeof seat.skin === 'string' || seat.skin >= 4) && this.image(seat.skin);
@@ -486,6 +511,7 @@ export class View {
 		if (seat.hat) { g.save(); if (im) g.scale(1, -1); g.translate(0, im ? Math.min(1, 1.15 * im.naturalHeight / im.naturalWidth) - 0.04 : 0.94); drawHat(seat.hat, { g, box, disc, line }, calm.matches ? 0 : this.clock + i); g.restore(); }
 		g.restore();
 		// Whose toy: a small coloured tag at the feet; an arrow over your own
+		if (this.cast) return;
 		disc(x - 0.42, y + 0.14, 0.15, COLOURS[i]); text(i + 1, x - 0.42, y + 0.13, 0.22, INK);
 		if (i === this.game.seat) { const hop = calm.matches ? 0 : Math.sin(this.clock * 4) * 0.05, up = seat.hat ? 0.25 : 0; g.fillStyle = COLOURS[i]; g.beginPath(); g.moveTo(x - 0.17, y + 1.65 + hop + up); g.lineTo(x + 0.17, y + 1.65 + hop + up); g.lineTo(x, y + 1.4 + hop + up); g.fill(); }
 	}
