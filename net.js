@@ -28,6 +28,7 @@ export class Game {
 	constructor({ changed, problem }) {
 		this.changed = changed; this.problem = problem;
 		this.seats = Array.from({ length: MAX }, () => ({ taken: false, here: false, ready: false, skin: 0, hat: 0, deaths: 0 }));
+		this.streak = 0; // levels cleared since anybody last died
 		this.deaths = 0; this.deathsOf = new Map(); // since the room opened; by person, so somebody who comes back keeps their number
 		this.awards = []; this.tally = new Tally();
 		this.phase = 'off'; this.seat = -1; this.room = 0; this.code = ''; this.host = false;
@@ -87,7 +88,7 @@ export class Game {
 			c.on('data', d => this.later(() => {
 				const m = this.read(d);
 				if (!m || c !== this.link) return;
-				if (m.t === 'no') { this.link = null; give(m.why); this.phase = 'off'; this.changed(); return; }
+				if (m.t === 'no') { this.link = null; const old = /out of date/.test(m.why); if (old && m.v > VERSION) this.outdated?.(); give(old && !(m.v > VERSION) ? 'The host has an older page open. Ask them to reload it, then join again.' : m.why); this.phase = 'off'; this.changed(); return; }
 				if (m.t === 'lobby') { clearTimeout(timer); this.peerError = null; done(); }
 				this.fromHost(m);
 			}));
@@ -144,7 +145,7 @@ export class Game {
 	fromGuest(c, m) {
 		c.heard = performance.now();
 		if (m.t === 'hello') {
-			if (m.v !== VERSION) { this.send(c, { t: 'no', why: 'Your page is out of date. Reload it and join again.' }); return; }
+			if (m.v !== VERSION) { this.send(c, { t: 'no', v: VERSION, why: 'Your page is out of date. Reload it and join again.' }); return; }
 			if (this.guests.includes(c)) return;
 			if (this.guests.length >= MAX - 1) { this.send(c, { t: 'no', why: 'This room is full.' }); return; }
 			c.token = String(m.token).slice(0, 40); c.seat = -1; c.newest = 0;
@@ -208,7 +209,7 @@ export class Game {
 	share() {
 		if (!this.host) return;
 		const seats = this.seats.map(({ taken, here, ready, skin, hat, deaths }) => ({ taken, here, ready, skin, hat, deaths }));
-		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, party: this.party, menu: this.menu, awards: this.awards, hold: this.hold(), deaths: this.deaths, s: pack(this.sim.s) });
+		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, party: this.party, menu: this.menu, awards: this.awards, hold: this.hold(), streak: this.streak, deaths: this.deaths, s: pack(this.sim.s) });
 		this.changed();
 	}
 	setParty(n) { if (this.host && this.phase === 'lobby') { this.party = Math.max(2, Math.min(MAX, n)); this.share(); } }
@@ -292,7 +293,7 @@ export class Game {
 			this.link.version = m.n;
 			if (m.room !== this.room || m.size !== this.size) this.load(m.room, m.size);
 			m.s = unpack(m.s);
-			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase; this.takeHold(m.hold); this.party = +m.party || 2; this.deaths = +m.deaths || 0; this.menu = m.menu?.likes ? m.menu : { chapter: -1, likes: {} };
+			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase; this.takeHold(m.hold); this.streak = +m.streak || 0; this.party = +m.party || 2; this.deaths = +m.deaths || 0; this.menu = m.menu?.likes ? m.menu : { chapter: -1, likes: {} };
 			this.menu.mixes = (Array.isArray(this.menu.mixes) ? this.menu.mixes : []).filter(isMix).slice(0, 4);
 			this.awards = (Array.isArray(m.awards) ? m.awards : []).filter(a => this.seats[a?.[0]] && AWARDS[a[1]]);
 			this.sim.s = m.s; this.snapTick = m.s.tick; this.snapTime = performance.now(); this.pending = [];
@@ -352,8 +353,8 @@ export class Game {
 		inputs[0] = this.bot ? this.bot(this.sim, 0) : keys();
 		for (const c of this.guests) if (c.seat >= 0) { inputs[c.seat] = this.nextInput(c); s.ack[c.seat] = c.last.seq; }
 		const event = this.sim.step(inputs); this.tally.look(this.sim);
-		if (event === 'failed') { for (const i of this.sim.lost) { const q = this.seats[i]; ++this.deaths; this.deathsOf.set(q.token, ++q.deaths); } for (const c of this.guests) this.forget(c); this.share(); }
-		if (event === 'cleared') { this.phase = 'cleared'; this.awards = this.tally.result(this.seats.flatMap((q, i) => q.here ? [i] : [])); this.clearedAt = performance.now(); (this.times ||= []).push([this.room + 1, this.sim.s.total / 60]); this.share(); }
+		if (event === 'failed') { this.streak = 0; for (const i of this.sim.lost) { const q = this.seats[i]; ++this.deaths; this.deathsOf.set(q.token, ++q.deaths); } for (const c of this.guests) this.forget(c); this.share(); }
+		if (event === 'cleared') { ++this.streak; this.phase = 'cleared'; this.awards = this.tally.result(this.seats.flatMap((q, i) => q.here ? [i] : [])); this.clearedAt = performance.now(); (this.times ||= []).push([this.room + 1, this.sim.s.total / 60]); this.share(); }
 		if (this.sim.s.tick % (this.guests.length > 4 ? 3 : 2) === 0) { const now = { t: 's', r: this.room, s: pack(this.sim.s) }; for (const c of this.guests) this.send(c, now); }
 	}
 	guestTick(keys) {

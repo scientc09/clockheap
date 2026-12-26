@@ -63,3 +63,22 @@ body:has(#paused:not([hidden]))::after { content: ''; position: fixed; inset: 0;
 #awards .face img { animation: cheer .5s ease-in-out calc(1.7s + var(--k, 0s)) 5 alternate; } #awards li:nth-child(even) { --k: .16s; } @keyframes cheer { to { transform: translateY(-.28rem) rotate(5deg); } }
 @media (prefers-reduced-motion: reduce) { #paused, #count b, #awards .face img { animation: none; } }
 #paused.tuning:not([hidden]) { display: flex; flex-direction: column; } #paused.tuning #resume { order: 2; } #paused.tuning #keysline { order: 3; }
+
+/* First level: the controls, until they have been used */
+#coach { position: fixed; left: 50%; top: 30%; transform: translateX(-50%); display: flex; gap: .7rem; pointer-events: none; z-index: 1; } #coach[hidden] { display: none; }
+#coach span { display: flex; align-items: center; gap: .5rem; padding: .5rem .9rem; border-radius: 1rem; background: #0c133ae0; border: 2px solid #6df0d2; color: #fff3d8; font-weight: 600; white-space: nowrap; transition: opacity .3s, transform .3s; } #coach .did { opacity: .35; transform: scale(.9); border-color: #ffffff30; } #coach i { font-style: normal; }
+#coach .onthumbs, .thumbs #coach .onkeys { display: none; } .thumbs #coach .onthumbs { display: inline; }
+/* Results: a clean streak and the end of a chapter */
+#streak { display: table; margin: .5rem auto 0; padding: .25rem .9rem; border-radius: 1rem; background: #6df0d226; color: #8ff7df; font-weight: 700; } #streak[hidden] { display: none; }
+#chapterend { display: grid; gap: .15rem; margin: .7rem 0 0; padding: .7rem 1rem; border-radius: 1rem; background: linear-gradient(120deg, #ffcf6b30, #ff6fc030); border: 1px solid #ffcf6b80; } #chapterend[hidden] { display: none; } #chapterend b { font-size: 1.25rem; color: #ffcf6b; } #chapterend small { color: var(--dim); font-size: .9rem; }
+@media (max-height: 500px) { #chapterend { margin-top: .3rem; padding: .3rem .8rem; gap: 0; } #chapterend b { font-size: 1rem; } #streak { margin-top: .2rem; padding: .1rem .8rem; font-size: .85rem; } }
+#chapterend { margin-bottom: .7rem; } @media (max-height: 500px) { #chapterend { margin-bottom: .3rem; } }
+/* Seven or more friends at the end of a chapter: everything still fits without scrolling */
+.crowd #chapterend { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 .7rem; padding: .3rem .8rem; margin: .4rem 0; } .crowd #chapterend b { font-size: 1rem; } .crowd #chapterend small, .crowd #streak { display: none; }
+@media (max-height: 500px) { .crowd #doneline { display: none; } .crowd #chapterend { padding: .1rem .8rem; } }
+@media (max-height: 500px) { #chapterend { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .7rem; } #chapterend small { flex-basis: 100%; } #done.crowd { padding-block: .4rem; } .crowd #chapterend { margin: .2rem 0; font-size: .9rem; } }
+#chapterend { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 .7rem; padding: .5rem 1rem; margin-block: .5rem; } #chapterend small { flex-basis: 100%; }
+@media (max-height: 500px) { #chapterend { padding: .3rem .8rem; margin-block: .3rem; } }
+.crowd #awards small { display: none; } .crowd #awards li { padding-block: .25rem; } .crowd #awards b { font-size: .85rem; line-height: 1.1; } .crowd #awards .face { width: 2.1rem; height: 2.1rem; }
+@media (max-height: 500px) { .crowd #awards { gap: .25rem .35rem; } .crowd #awards li { padding-block: .1rem; } .crowd #awards b { font-size: .74rem; } .crowd #awards .face { width: 1.8rem; height: 1.8rem; } .crowd #donename { font-size: 1.3rem; margin: 0; } }
+@media (orientation: portrait) { .crowd #awards { gap: .25rem; } .crowd #awards li { padding-block: 0; } .crowd #awards .face { width: 1.9rem; height: 1.9rem; } .crowd #medals { margin-block: .3rem; } }

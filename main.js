@@ -73,6 +73,15 @@ for (const b of $('touch').children) {
 	b.addEventListener('contextmenu', e => e.preventDefault());
 }
 for (const b of $('says').querySelectorAll('[data-k]')) b.onclick = () => { game.say(+b.dataset.k); b.blur(); };
+// Somebody's very first level: the controls stay on the screen until they have been used
+const learnt = { move: false, jump: false };
+function coach() {
+	const on = !localStorage.knows && game.phase === 'playing' && game.seat >= 0 && game.paused < 0;
+	if (on && learnt.move && learnt.jump) { localStorage.knows = 1; play('item', 0.7, 1.2); }
+	const busy = on && ['ready', 'chapter'].some(k => !$(k).hidden && $(k).getAnimations({ subtree: true }).some(a => a.playState === 'running')); // after the name of the level has gone
+	$('coach').hidden = !on || busy; if (!on) return;
+	$('coachmove').classList.toggle('did', learnt.move); $('coachjump').classList.toggle('did', learnt.jump);
+}
 let padJump = false, padAct = false, padStart = false;
 // The start button of a controller
 function padPause() { const on = !![...(navigator.getGamepads?.() || [])].find(Boolean)?.buttons[9]?.pressed; if (on && !padStart && game.phase === 'playing') game.pause(game.paused < 0); padStart = on; }
@@ -83,16 +92,26 @@ function keys() {
 	padJump = press; padAct = toss;
 	const right = down.has('right') || stick > 0.35 || pad?.buttons[15]?.pressed, left = down.has('left') || stick < -0.35 || pad?.buttons[14]?.pressed;
 	const k = { move: +!!right - +!!left, jump, act, age: 0 };
+	if (k.move) learnt.move = true; if (k.jump) learnt.jump = true;
 	jump = act = false;
 	return k;
 }
 
 // ---- Game
+// An old page fetches the new files past the browser's memory, then joins the same room again. Only once, so it can never go round in circles
+async function update() {
+	if (sessionStorage.updated) return;
+	sessionStorage.updated = 1; note('Getting the newest version…');
+	const files = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin) && /\.(js|css)$/.test(new URL(u).pathname));
+	await Promise.allSettled([location.pathname, ...files].map(u => fetch(u, { cache: 'reload' })));
+	location.href = location.pathname + '?room=' + game.code;
+}
 let started = false; // saved characters arrive while this file is still loading: nothing to redraw yet
 const game = new Game({ changed: () => { if (started) refresh(); }, problem: text => { note(text); refresh(); } });
+game.outdated = update;
 const view = new View($('game'), game, play);
 const note = text => { $('note').textContent = text; };
-function openLobby() { history.replaceState(null, '', '?room=' + game.code); sessionStorage.hosting = game.host ? game.code : ''; }
+function openLobby() { history.replaceState(null, '', '?room=' + game.code); sessionStorage.hosting = game.host ? game.code : ''; sessionStorage.removeItem('updated'); }
 async function busy(work, text) {
 	const all = [...$('home').querySelectorAll('button')];
 	all.forEach(b => b.disabled = true); note(text);
@@ -181,6 +200,10 @@ function finish() {
 	const k = medalOf(game.room, game.size, s.total), away = k > 0 ? s.total / 60 - limitOf(game.room, game.size, k - 1) : 0;
 	$('medals').hidden = k < 0; if (k >= 0) $('medals').replaceChildren(...[2, 1, 0].map(n => { const li = make('li', n === k ? 'won' : n < k ? 'missed' : 'passed'); li.style.setProperty('--m', MEDALS[n][2]); li.append(medal(n), make('b', '', MEDALS[n][0]), make('small', '', n === 2 ? 'Finish' : `${limitOf(game.room, game.size, n)} s`)); return li; })); $('donename').textContent = isMix(game.room) ? 'Surprise level cleared!' : game.room + 1 === LEVELS.length ? 'You finished every level!' : LEVELS[game.room + 1].first ? 'Chapter complete!' : 'You did it together!';
 	$('doneline').textContent = `${seconds(s.total)}${old && record ? ', new best time' : ''}. ${cogs} of 3 cogs. ${game.deaths ? deathsLine() : 'No deaths yet'}.${away ? ` ${MEDALS[k - 1][0]} was ${Math.max(0.1, away).toFixed(1)} s away!` : ''}`;
+	const clean = game.streak > 1; $('streak').hidden = !clean; if (clean) $('streak').textContent = `${game.streak} levels in a row without a death`;
+	// The last level of a chapter: what the group did in all of it, and where the road goes
+	const l = levelOf(game.room), last = !isMix(game.room) && (LEVELS[game.room + 1]?.first ?? true); $('chapterend').hidden = !last; $('done').classList.toggle('crowd', last && game.awards.length > 6);
+	if (last) { const all = LEVELS.filter(q => q.chapter === l.chapter).length, sum = progress(game.size, l.chapter), after = CHAPTERS[l.chapter + 1]; $('chapterend').replaceChildren(make('b', '', CHAPTERS[l.chapter].name), make('span', '', `${sum.done} of ${all} levels, ${golds(game.size, l.chapter)} gold, ${sum.cogs} of ${all * 3} cogs`), make('small', '', after ? `Next chapter: ${after.name}` : 'That was the last chapter. Thank you for playing!')); view.party = 6; }
 	$('awards').replaceChildren(...game.awards.filter(([i]) => game.seats[i].taken).map(([i, a]) => { const li = make('li'), t = make('span'); t.append(make('b', '', AWARDS[a][0]), make('small', '', (i === game.seat ? 'You ' : '') + AWARDS[a][1])); li.append(face(i), t, skulls(game.seats[i])); return li; }));
 	$('newhat').hidden = hat < 1; if (hat > 0) { $('newhat').replaceChildren(hatPic(hat), `New hat: ${HATS[hat][0]}. Put it on`); $('newhat').onclick = () => { wear(hat); $('newhat').hidden = true; }; }
 }
@@ -370,7 +393,7 @@ function peek() {
 new ResizeObserver(frameUp).observe($('top')); addEventListener('resize', frameUp);
 // The hint for the puzzle you stand at, or else the next one
 function tip() { const acts = game.acts, x = game.sim.s.players[Math.max(0, game.seat)].x, at = acts ? acts.findLastIndex(a => a.from <= x) : 0, words = acts?.slice(Math.max(0, at)).find(a => a.tip)?.tip ?? game.tip ?? ''; if ($('tip').textContent !== words) $('tip').textContent = words; }
-(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); peek(); padPause(); countdown(); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result && !result.cued && performance.now() - result.at > REST - 320 && game.host) { result.cued = true; game.cue(); } if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
+(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); peek(); padPause(); countdown(); coach(); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result && !result.cued && performance.now() - result.at > REST - 320 && game.host) { result.cued = true; game.cue(); } if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
 new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)']))).onmessage = () => { if (document.hidden) advance(); };
 addEventListener('resize', () => { for (const q of shots.values()) { q.pic = null; q.drawn = -1; } });
 addEventListener('pagehide', () => { game.link?.close(); });
