@@ -42,17 +42,17 @@
 <section id="pick" hidden>
 	<header><button id="back"></button><div><h1 id="picktitle"></h1><p id="pickline"></p></div><ul id="crew"></ul></header>
 	<div id="cards"></div>
-	<nav id="pages" hidden><button id="prev" aria-label="Page before">‹</button><div id="dots"></div><button id="nextpage" aria-label="Next page">›</button></nav>
+	<nav id="pages" hidden><button id="prev" aria-label="Page before"><svg class="chev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div id="dots"></div><button id="nextpage" aria-label="Next page"><svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></nav>
 	<p id="pickhint" role="status"></p>
 </section>
 
-<div id="top" hidden><b id="title"></b><span id="tip"></span><span id="score"></span></div>
+<div id="top" hidden><b id="title"></b><span id="tip"></span><span id="score"></span><div id="goal" hidden><span id="goalmedal"></span><span id="goalwords"></span><span id="goalbar" class="bar"></span></div></div>
 <div id="corner" hidden><button id="retry" title="Restart from the last flag (R)">Restart</button><button id="tune" title="Music (N)">Music on</button><button id="mute" title="Sound (M)">Sound on</button><button id="menu" title="Choose another level">Levels</button></div>
-<div id="touch" hidden><button data-key="left" aria-label="Left">◀</button><button data-key="right" aria-label="Right">▶</button><button data-key="act" aria-label="Throw, flip a lever or high five">✋</button><button data-key="jump" aria-label="Jump">▲</button></div>
-<div id="says" hidden><button data-k="0"><i>1 </i>Jump!</button><button data-k="1"><i>2 </i>Wait</button><button data-k="2"><i>3 </i>Here</button><button data-k="3"><i>4 </i>♥</button><button id="more" aria-label="Restart, sound and levels">☰</button></div>
+<div id="touch" hidden><button data-key="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M16 5v14L5 12z"/></svg></button><button data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><button data-key="act" aria-label="Throw, flip a lever or high five">✋</button><button data-key="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M5 16h14L12 5z"/></svg></button></div>
+<div id="says" hidden><button data-k="0"><i>1&nbsp;</i>Jump!</button><button data-k="1"><i>2&nbsp;</i>Wait</button><button data-k="2"><i>3&nbsp;</i>Here</button><button data-k="3"><i>4&nbsp;</i>♥</button></div>
 <div id="chapter" hidden></div>
 <section id="done" class="card" hidden role="status">
-	<h1><span id="donemedal"></span><span id="donename"></span></h1><p id="doneline"></p>
+	<h1 id="donename"></h1><ul id="medals"></ul><p id="doneline"></p>
 	<ul id="awards"></ul>
 	<button id="newhat" class="quiet" hidden></button>
 	<div id="nextbar" class="bar"></div>

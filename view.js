@@ -2,6 +2,9 @@
 import { forGroup, levelOf } from './levels.js';
 import { drawHat } from './hats.js';
 import { CARRIED, DT, H, MAX, NONE, Sim, parseRoom } from './sim.js';
+// Words in the picture sit in the middle by the height of their capitals; browsers disagree about 'middle'
+const ruler = document.createElement('canvas').getContext('2d'); ruler.font = '700 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+const CAP = ruler.measureText('H').actualBoundingBoxAscent / 200, widths = new Map(), wideOf = words => { if (!widths.has(words)) widths.set(words, ruler.measureText(words).width / 100); return widths.get(words); };
 export const COLOURS = ['#ff7a66', '#5db4ff', '#ffd05a', '#7ed67e', '#c795ff', '#ffa552', '#5fe0cf', '#ff9ac4', '#d8b08a', '#b9c6d6'];
 export const NAMES = ['Tock the drum', 'Spindle the spool', 'Dindle the bell', 'Whirl the top',
 	'Badtz-Maru', 'Chairoikoguma', 'Cinnamoroll', 'Hello Kitty', 'Keroppi', 'Kiiroitori', 'Korilakkuma', 'Kuromi', 'My Melody', 'Pochacco', 'Pompompurin', 'Rilakkuma'];
@@ -85,15 +88,18 @@ export class View {
 		const here = s.players.map((p, i) => p.present ? { p, i, ...game.at(i) } : null).filter(Boolean);
 
 		// One shared picture: keeps every toy in sight, glides, never shows much outside the room
-		const b = r.bounds, xs = here.map(a => a.x), ys = here.map(a => a.y), aspect = w / h;
+		const b = r.bounds, xs = here.map(a => a.x), ys = here.map(a => a.y);
+		// On a phone the picture fills the screen, but the camera frames everything between the title and the buttons; below that there is only ground
+		const pad = this.inset, top = (pad?.top || 0) * dpr, free = Math.max(h * 0.3, h - top - (pad?.bottom || 0) * dpr), mid = top + free / 2, aspect = w / free;
 		const x0 = Math.min(...xs, 1e9), x1 = Math.max(...xs, -1e9), y0 = Math.min(...ys, 1e9), y1 = Math.max(...ys, -1e9);
-		const wide = here.length ? Math.min(Math.max(aspect < 1 ? 13 : 17, x1 - x0 + 9, (y1 - y0 + 6) * aspect, 7.6 * aspect), Math.max(b.w, b.h * aspect)) : b.w, tall = wide / aspect;
+		const wide = here.length ? Math.min(Math.max(aspect < 1 ? 13 : 17, x1 - x0 + 9, (y1 - y0 + (pad ? 5 : 6)) * aspect, (pad ? 6.4 : 7.6) * aspect), Math.max(b.w, b.h * aspect)) : b.w, tall = wide / aspect;
 		const keep = (v, low, size, half) => size <= half * 2 ? low + size / 2 : Math.max(low + half, Math.min(low + size - half, v));
 		const goal = { x: keep(here.length ? (x0 + x1) / 2 : b.x + b.w / 2, b.x, b.w, wide / 2), y: keep(here.length ? (y0 + y1) / 2 + (aspect > 2.2 ? 2.2 : 1.6) : 3, b.y + 0.8, b.h, tall / 2), w: wide };
+		if (pad && here.length) goal.y = Math.max(Math.min(...r.terrain.map(t => t.y + t.h)) - 1 + tall / 2, Math.min(y0 - 1 + tall / 2, (y0 + y1) / 2 + 2.2));
 		if (!this.cam || this.camRoom !== game.room) { this.cam = { ...goal }; this.camRoom = game.room; }
-		if (this.fixed) this.cam = this.fixed; else for (const k of ['x', 'y', 'w']) this.cam[k] = ease(this.cam[k], goal[k], dt, k === 'w' ? 2.5 : 5);
+		if (this.fixed) this.cam = this.fixed; else for (const k of ['x', 'y', 'w']) this.cam[k] = ease(this.cam[k], goal[k], dt, k === 'w' ? 2.5 : pad && k === 'y' && goal.y < this.cam.y ? 14 : 5); // falls are followed at once, or somebody lands behind a button
 		const cam = this.cam, z = w / cam.w;
-		const X = x => (x - cam.x) * z + w / 2, Y = y => h / 2 - (y - cam.y) * z;
+		const X = x => (x - cam.x) * z + w / 2, Y = y => mid - (y - cam.y) * z;
 
 		g.setTransform(1, 0, 0, 1, 0, 0);
 		const theme = themeOf(game.room), still = calm.matches ? 0 : this.clock;
@@ -105,14 +111,14 @@ export class View {
 		g.globalAlpha = 1;
 		each(3.1, 0.5, (n, x, up) => { const y = h * (0.1 + 0.8 * Math.abs(Math.sin(n * 7.7))) + up + Math.sin(still * 0.4 + n) * z * 0.3; this.glow(x, y, z * (0.12 + 0.1 * Math.abs(Math.sin(n * 3.3))), theme.edge, 0.5); }, still * 0.08); // dust in the light
 		// From here on: tiles, y up
-		g.setTransform(z, 0, 0, -z, w / 2 - cam.x * z, h / 2 + cam.y * z);
+		g.setTransform(z, 0, 0, -z, w / 2 - cam.x * z, mid + cam.y * z);
 		const box = (q, colour, round = 0) => { g.fillStyle = colour; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, round); g.fill(); };
 		const disc = (x, y, rx, colour, ry = rx) => { g.fillStyle = colour; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); };
 		const line = (ax, ay, bx, by, width, colour) => { g.strokeStyle = colour; g.lineWidth = width; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); };
-		const text = (words, x, y, size, colour) => { g.save(); g.translate(x, y); g.scale(1, -1); g.fillStyle = colour; g.font = `700 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(words, 0, 0); g.restore(); };
+		const text = (words, x, y, size, colour) => { g.save(); g.translate(x, y); g.scale(1, -1); g.fillStyle = colour; g.font = `700 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(words, 0, size * CAP); g.restore(); };
 
 		const seen = q => q.x < cam.x + cam.w / 2 + 1 && q.x + q.w > cam.x - cam.w / 2 - 1;
-		const chip = (words, x, y, size = 0.42, colour = WHITE, rim = '#ffffff30') => { const half = String(words).length * size * 0.29 + 0.25; box({ x: x - half, y: y - size * 0.78, w: half * 2, h: size * 1.56 }, GLASS, size * 0.6); g.strokeStyle = rim; g.lineWidth = 0.04; g.stroke(); text(words, x, y, size, colour); };
+		const chip = (words, x, y, size = 0.42, colour = WHITE, rim = '#ffffff30') => { const half = wideOf(words) * size / 2 + 0.25; box({ x: x - half, y: y - size * 0.78, w: half * 2, h: size * 1.56 }, GLASS, size * 0.6); g.strokeStyle = rim; g.lineWidth = 0.04; g.stroke(); text(words, x, y, size, colour); };
 
 		// Checkpoint beacons
 		r.flags.forEach((f, n) => {
@@ -174,7 +180,7 @@ export class View {
 		for (const real of r.terrain) {
 			const t = real.y > b.y ? real : { ...real, y: real.y - 30, h: real.h + 30 }; // a tall phone sees below the room
 			if (!seen(t)) continue;
-			const low = Math.max(t.y, cam.y - tall / 2 - 1), top = t.y + t.h, left = Math.max(t.x, cam.x - cam.w / 2 - 2), right = Math.min(t.x + t.w, cam.x + cam.w / 2 + 2);
+			const low = Math.max(t.y, cam.y - (h - mid) / z - 1), top = t.y + t.h, left = Math.max(t.x, cam.x - cam.w / 2 - 2), right = Math.min(t.x + t.w, cam.x + cam.w / 2 + 2);
 			const skin = g.createLinearGradient(0, top, 0, Math.max(t.y, top - 4)); skin.addColorStop(0, theme.body[0]); skin.addColorStop(1, theme.body[1]);
 			box({ x: t.x - 0.07, y: t.y - 0.07, w: t.w + 0.14, h: t.h + 0.13 }, LINE, 0.14); box(t, skin, 0.1);
 			this.ground(theme, { x: left, y: low, w: right - left, h: top - low }, t, top, still, { box, disc, line });
@@ -311,7 +317,7 @@ export class View {
 			g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = this.dark; g.drawImage(q, 0, 0, w, h); g.restore();
 		}
 		this.words = this.words.filter(q => (q.age += dt) < 1.4);
-		for (const q of this.words) { g.globalAlpha = Math.min(1, (1.4 - q.age) * 2.5); const y = q.y + q.age * 0.6; g.strokeStyle = '#0c1430'; g.lineJoin = 'round'; g.save(); g.translate(q.x, y); g.scale(1, -1); g.font = '800 0.62px ui-rounded, "SF Pro Rounded", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 0.16; g.strokeText(q.words, 0, 0); g.restore(); text(q.words, q.x, y, 0.62, '#ffe9a8'); g.globalAlpha = 1; }
+		for (const q of this.words) { g.globalAlpha = Math.min(1, (1.4 - q.age) * 2.5); const y = q.y + q.age * 0.6; g.strokeStyle = '#0c1430'; g.lineJoin = 'round'; g.save(); g.translate(q.x, y); g.scale(1, -1); g.font = '800 0.62px ui-rounded, "SF Pro Rounded", system-ui, sans-serif'; g.textAlign = 'center'; g.lineWidth = 0.16; g.strokeText(q.words, 0, 0.62 * CAP); g.restore(); text(q.words, q.x, y, 0.62, '#ffe9a8'); g.globalAlpha = 1; }
 		this.says = this.says.filter(q => (q.age += dt) < 1.8);
 		for (const q of this.says) { const a = here.find(d => d.i === q.i); if (!a) continue; chip(SAY[q.k], a.x, a.y + 2.1, 0.46, WHITE, COLOURS[a.i]); }
 		g.setTransform(1, 0, 0, 1, 0, 0); if (this.edgeFor !== w + 'x' + h) { this.edgeFor = w + 'x' + h; this.edge = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.55, w / 2, h / 2, Math.hypot(w, h) * 0.56); this.edge.addColorStop(0, '#04081c00'); this.edge.addColorStop(1, '#04081c70'); } g.fillStyle = this.edge; g.fillRect(0, 0, w, h);

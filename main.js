@@ -21,16 +21,16 @@ async function wake() {
 	again();
 }
 function hush() { tune?.gain.setTargetAtTime(quiet ? 0 : 0.3, audio.currentTime, 1); }
-function music() { quiet = !quiet; localStorage.quiet = quiet ? '1' : '0'; hush(); $('tune').textContent = quiet ? 'Music off' : 'Music on'; }
-$('tune').textContent = quiet ? 'Music off' : 'Music on';
+function music() { quiet = !quiet; localStorage.quiet = quiet ? '1' : '0'; hush(); $('tune').textContent = quiet ? 'Music off' : 'Music on'; $('tune').classList.toggle('off', quiet); }
+$('tune').textContent = quiet ? 'Music off' : 'Music on'; $('tune').classList.toggle('off', quiet);
 function play(name, loud = 1, pitch = 1) {
 	if (!sounds[name] || muted) return;
 	const s = audio.createBufferSource(), g = audio.createGain();
 	s.buffer = sounds[name]; s.playbackRate.value = pitch * (0.95 + Math.random() * 0.1); g.gain.value = 0.4 * loud;
 	s.connect(g).connect(audio.out); s.start();
 }
-function mute() { muted = !muted; localStorage.muted = muted ? '1' : '0'; if (audio) audio.out.gain.value = muted ? 0 : 1; $('mute').textContent = muted ? 'Sound off' : 'Sound on'; }
-$('mute').textContent = muted ? 'Sound off' : 'Sound on';
+function mute() { muted = !muted; localStorage.muted = muted ? '1' : '0'; if (audio) audio.out.gain.value = muted ? 0 : 1; $('mute').textContent = muted ? 'Sound off' : 'Sound on'; $('mute').classList.toggle('off', muted); }
+$('mute').textContent = muted ? 'Sound off' : 'Sound on'; $('mute').classList.toggle('off', muted);
 addEventListener('pointerdown', wake); addEventListener('keydown', wake);
 
 // ---- Keys, touch, controller
@@ -95,8 +95,6 @@ $('retry').onclick = e => { game.restart(true); e.target.blur(); };
 $('mute').onclick = e => { mute(); e.target.blur(); };
 $('tune').onclick = e => { music(); e.target.blur(); };
 $('menu').onclick = () => { game.toMenu(isMix(game.room) ? -1 : LEVELS[game.room].chapter); };
-$('more').onclick = e => { document.body.classList.toggle('more'); e.target.blur(); };
-$('corner').addEventListener('click', () => document.body.classList.remove('more'));
 $('next').onclick = () => game.next(); $('again').onclick = () => game.again();
 
 // Your own characters: trimmed, made smaller, kept in this browser, and shown to friends in your room only
@@ -146,8 +144,11 @@ const purse = () => Object.values(best).reduce((sum, b) => sum + (b.c || 0), 0),
 function wear(hat) { localStorage.hat = hat; if (game.host) game.setHat(0, hat); else game.send(game.link, { t: 'hat', hat }); }
 // Medals: the time a scripted team needs, with room for people
 const MEDALS = [['Gold', 1.5, '#ffcf6b', 6], ['Silver', 2.3, '#d3dcf2', 12], ['Bronze', Infinity, '#e0935f', 0]];
-const parOf = (room, size) => momentsOf(size)?.[room]?.[8], medalOf = (room, size, t) => { const par = parOf(room, size); return par ? MEDALS.findIndex(m => t / 60 <= par * m[1] + m[3]) : -1; };
-const medal = k => { const i = make('i', 'medal'); i.style.setProperty('--m', MEDALS[k][2]); i.setAttribute('role', 'img'); i.setAttribute('aria-label', MEDALS[k][0] + ' medal'); i.title = MEDALS[k][0]; return i; };
+const parOf = (room, size) => momentsOf(size)?.[room]?.[8], medalOf = (room, size, t) => { const par = parOf(room, size); return par ? MEDALS.findIndex((m, k) => k === 2 || t / 60 <= limitOf(room, size, k)) : -1; };
+const limitOf = (room, size, k) => Math.floor(parOf(room, size) * MEDALS[k][1] + MEDALS[k][3]); // whole seconds, so what the screen says is what counts
+const medal = k => { const i = make('i', 'medal'); i.style.setProperty('--m', MEDALS[k][2]); i.setAttribute('role', 'img'); i.setAttribute('aria-label', MEDALS[k][0] + ' medal'); i.title = MEDALS[k][0]; i.innerHTML = '<svg viewBox="0 0 40 48"><path class="band" d="M8 0h9l7 18h-9zM32 0h-9l-7 18h9z"/><circle class="rim" cx="20" cy="31" r="16"/><circle class="coin" cx="20" cy="31" r="12.6"/><path class="star" d="M20 21.5l2.8 5.9 6.4.8-4.7 4.5 1.2 6.4-5.7-3.1-5.7 3.1 1.2-6.4-4.7-4.5 6.4-.8z"/></svg>'; return i; };
+const golds = (size, chapter) => LEVELS.reduce((sum, l, i) => { const r = (chapter === undefined || l.chapter === chapter) && record(i, size); return sum + (r && medalOf(i, size, r.t) === 0 ? 1 : 0); }, 0);
+const prize = (k, words) => { const p = make('span', 'prize' + (words ? '' : ' won')); if (k >= 0) p.append(medal(k)); if (words) { const [name, ...rest] = words.split(/ (?=\d+ s)/); if (rest.length) p.append(make('span', 'metal', name)); p.append(make('span', '', rest[0] || name)); } return p; };
 const hatPic = kind => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 96; g.setTransform(100, 0, 0, -100, 48, 68); drawHat(kind, brush(g)); return c; };
 const brush = g => ({ g, box: (q, f, r = 0) => { g.fillStyle = f; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, r); g.fill(); }, disc: (x, y, rx, f, ry = rx) => { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); }, line: (ax, ay, bx, by, w, f) => { g.strokeStyle = f; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); } });
 let shown = '', shownHats = '', result = null;
@@ -156,9 +157,9 @@ function finish() {
 	best[name] = { t: record ? s.total : old.t, c: Math.max(cogs, old?.c || 0) };
 	localStorage.best = JSON.stringify(best); if (!isMix(game.room)) localStorage['next' + game.size] = (game.room + 1) % LEVELS.length;
 	const now = purse(), hat = HATS.findLastIndex(h => h[1] > had && h[1] <= now); result = { at: performance.now() };
-	const k = medalOf(game.room, game.size, s.total), goal = k > 0 ? Math.floor(parOf(game.room, game.size) * MEDALS[k - 1][1] + MEDALS[k - 1][3]) : 0;
-	$('donemedal').replaceChildren(...k < 0 ? [] : [medal(k)]); $('donename').textContent = isMix(game.room) ? 'Surprise level cleared!' : game.room + 1 === LEVELS.length ? 'You finished every level!' : LEVELS[game.room + 1].first ? 'Chapter complete!' : 'You did it together!';
-	$('doneline').textContent = `${seconds(s.total)}${old && record ? ', new best time' : ''}. ${cogs} of 3 cogs.${goal ? ` ${MEDALS[k - 1][0]} is ${goal} s.` : ''}`;
+	const k = medalOf(game.room, game.size, s.total), away = k > 0 ? s.total / 60 - limitOf(game.room, game.size, k - 1) : 0;
+	$('medals').hidden = k < 0; if (k >= 0) $('medals').replaceChildren(...[2, 1, 0].map(n => { const li = make('li', n === k ? 'won' : n < k ? 'missed' : 'passed'); li.style.setProperty('--m', MEDALS[n][2]); li.append(medal(n), make('b', '', MEDALS[n][0]), make('small', '', n === 2 ? 'Finish' : `${limitOf(game.room, game.size, n)} s`)); return li; })); $('donename').textContent = isMix(game.room) ? 'Surprise level cleared!' : game.room + 1 === LEVELS.length ? 'You finished every level!' : LEVELS[game.room + 1].first ? 'Chapter complete!' : 'You did it together!';
+	$('doneline').textContent = `${seconds(s.total)}${old && record ? ', new best time' : ''}. ${cogs} of 3 cogs.${away ? ` ${MEDALS[k - 1][0]} was ${Math.max(0.1, away).toFixed(1)} s away!` : ''}`;
 	$('awards').replaceChildren(...game.awards.filter(([i]) => game.seats[i].taken).map(([i, a]) => { const li = make('li'), t = make('span'); t.append(make('b', '', AWARDS[a][0]), make('small', '', (i === game.seat ? 'You ' : '') + AWARDS[a][1])); li.append(face(i), t); return li; }));
 	$('newhat').hidden = hat < 1; if (hat > 0) { $('newhat').replaceChildren(hatPic(hat), `New hat: ${HATS[hat][0]}. Put it on`); $('newhat').onclick = () => { wear(hat); $('newhat').hidden = true; }; }
 }
@@ -200,7 +201,7 @@ function menu() {
 	const size = game.here(), ch = game.menu.chapter, all = progress(size), next = upNext(size), key = [size, ch, all.done, all.cogs, game.host, !!momentsOf(size), game.menu.mixes, game.seats.map(s => s.taken ? s.skin + '/' + s.hat : '-')].join();
 	$('back').textContent = ch < 0 ? '‹ Lobby' : '‹ Chapters'; $('back').hidden = !game.host;
 	$('picktitle').textContent = ch < 0 ? page() ? 'Surprise levels' : 'Choose a chapter' : CHAPTERS[ch].name;
-	$('pickline').textContent = ch < 0 ? `Made for ${size} players. You have finished ${all.done} of ${LEVELS.length} levels and found ${all.cogs} cogs with this group size.` : CHAPTERS[ch].line;
+	$('pickline').textContent = ch < 0 ? `Made for ${size} players. So far: ${all.done} of ${LEVELS.length} levels, ${all.cogs} cogs, ${golds(size)} gold.` : CHAPTERS[ch].line;
 	const here = game.seats.filter(s => s.here).length;
 	$('pickhint').textContent = here < 2 ? 'Your friend left. Go back to the lobby to invite them again.' : game.host ? '' : 'Tap a card to show the others what you would like. The host opens it.';
 	$('crew').replaceChildren(...game.seats.flatMap((s, i) => { if (!s.here) return []; const li = make('li'); li.append(face(i)); return [li]; }));
@@ -210,7 +211,7 @@ function menu() {
 			const go = card('card wide', next, next, () => game.enter(next)), t = make('span', 'words'); t.append(make('small', '', all.done ? 'Keep going' : 'Start here'), make('b', '', names[next]), make('span', '', `Chapter ${LEVELS[next].chapter + 1}: ${CHAPTERS[LEVELS[next].chapter].name}`)); go.append(t); go.style.setProperty('--tone', TONES[LEVELS[next].chapter]); cards.push(go);
 			CHAPTERS.forEach((c, k) => {
 				const first = LEVELS.findIndex(l => l.chapter === k), n = c.levels.length, done = progress(size, k), b = card('card chapter', first + [6, 9, 3, 2, 1, 4, 5, 6][k], first, () => game.toMenu(k)), t = make('span', 'words'), bar = make('span', 'bar'); b.style.setProperty('--tone', TONES[k]);
-				bar.style.setProperty('--part', done.done / n); t.append(make('b', '', c.name), make('span', 'line', c.line), bar, make('span', 'count', `${done.done} / ${n} levels, ${done.cogs} / ${n * 3} cogs`)); b.append(make('i', 'badge', k + 1), t); cards.push(b);
+				bar.style.setProperty('--part', done.done / n); t.append(make('b', '', c.name), make('span', 'line', c.line), bar, make('span', 'count', `${done.done} / ${n} levels, ${done.cogs} / ${n * 3} cogs`)); b.append(make('i', 'badge', k + 1), prize(0, `${golds(size, k)} / ${n}`), t); cards.push(b);
 			});
 			// The second page: levels nobody has seen before
 			(game.menu.mixes || []).forEach((n, k) => {
@@ -220,7 +221,7 @@ function menu() {
 		}
 		else LEVELS.forEach((l, i) => {
 			if (l.chapter !== ch) return;
-			const b = card('card level' + (i === next ? ' next' : ''), i, i, () => game.enter(i)); b.style.setProperty('--tone', TONES[ch]); const r = record(i, size), t = make('span', 'words'), foot = make('span', 'foot'); const time = make('span', '', r ? seconds(r.t) : i === next ? 'Up next' : 'New'), k = r ? medalOf(i, size, r.t) : -1; if (k >= 0) time.prepend(medal(k)); foot.append(time, cogRow(r?.c || 0)); t.append(make('b', '', l.name), foot); b.append(make('i', 'badge', i - LEVELS.findIndex(q => q.chapter === ch) + 1), t); if (r) b.classList.add('done'); cards.push(b);
+			const b = card('card level' + (i === next ? ' next' : ''), i, i, () => game.enter(i)); b.style.setProperty('--tone', TONES[ch]); const r = record(i, size), t = make('span', 'words'), foot = make('span', 'foot'); const time = make('span', '', r ? seconds(r.t) : i === next ? 'Up next' : 'New'), k = r ? medalOf(i, size, r.t) : -1; if (k > 0) time.prepend(medal(k)); foot.append(time, cogRow(r?.c || 0)); t.append(make('b', '', l.name), foot); b.append(make('i', 'badge', i - LEVELS.findIndex(q => q.chapter === ch) + 1), ...parOf(i, size) ? [k === 0 ? prize(0) : prize(k > 0 ? k - 1 : 0, `${MEDALS[k > 0 ? k - 1 : 0][0]} ${limitOf(i, size, k > 0 ? k - 1 : 0)} s`)] : [], t); if (r) b.classList.add('done'); cards.push(b);
 		});
 		// Never more than nine on a page; swipe, scroll or use the arrows for the next one
 		const pages = []; for (let i = 0; i < cards.length; i += 9) { const g = make('div', 'page' + (ch >= 0 ? '' : i ? ' mixes' : ' chapters')); g.append(...cards.slice(i, i + 9)); pages.push(g); }
@@ -248,7 +249,7 @@ function refresh() {
 	const p = game.phase, inRoom = p === 'playing' || p === 'cleared' || (p === 'lost');
 	$('home').hidden = p !== 'off'; $('lobby').hidden = p !== 'lobby'; $('pick').hidden = p !== 'menu'; if (p === 'menu') menu(); else menuKey = '';
 	$('top').hidden = $('corner').hidden = $('says').hidden = !inRoom; $('menu').hidden = !game.host;
-	const thumbs = inRoom && matchMedia('(pointer: coarse)').matches; $('touch').hidden = !thumbs; document.body.classList.toggle('thumbs', thumbs); if (!thumbs) document.body.classList.remove('more');
+	const thumbs = inRoom && matchMedia('(pointer: coarse)').matches; $('touch').hidden = !thumbs; document.body.classList.toggle('thumbs', thumbs); document.body.classList.toggle('over', p === 'cleared'); frameUp();
 	$('title').textContent = isMix(game.room) ? levelOf(game.room).name : `${game.room + 1}  ${names[game.room]}`; tip();
 	const l = levelOf(game.room), opening = p === 'playing' && l.first && refresh.intro !== game.room;
 	if (p !== 'cleared') refresh.intro = p === 'playing' ? game.room : -1;
@@ -298,7 +299,23 @@ function refresh() {
 // ---- Clocks. The game runs with the screen; a worker keeps the host's room going when its tab is in the background.
 let last = performance.now();
 function advance() { const now = performance.now(), dt = Math.min((now - last) / 1000, 0.25); last = now; if (game.phase !== 'off') game.run(dt, keys); return dt; }
-function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) { $('score').textContent = score.old = words; tip(); } }
+function score() { const s = game.sim.s, words = `${cogsOf(s.cogs)} / 3 cogs, ${Math.floor(s.total / 60)} s`; if (words !== score.old) { $('score').textContent = score.old = words; tip(); aim(s.total); } }
+// The medal you still have, and how long you have it for
+let aimed = '';
+function aim(t) {
+	const k = medalOf(game.room, game.size, t); $('goal').hidden = k < 0; if (k < 0) { aimed = ''; return; }
+	const end = k < 2 && limitOf(game.room, game.size, k), from = k === 1 ? limitOf(game.room, game.size, 0) : 0, key = k + '|' + game.room;
+	if (key !== aimed) { aimed = key; $('goalmedal').replaceChildren(medal(k)); $('goal').style.setProperty('--tone', MEDALS[k][2]); }
+	$('goalwords').textContent = end ? `${MEDALS[k][0]} ${Math.max(0, Math.ceil(end - t / 60))} s left` : 'Bronze'; $('goalbar').hidden = !end; $('goalbar').style.setProperty('--part', end ? Math.max(0, (end - t / 60) / (end - from)) : 0);
+}
+// Tells the camera which part of the screen is free of buttons
+function frameUp() {
+	if (!document.body.classList.contains('thumbs')) { view.inset = null; return; }
+	document.body.style.setProperty('--hud', $('top').offsetHeight + 'px'); // upright, the small buttons sit right below the title
+	const low = Math.min(...[...$('touch').children].map(b => b.getBoundingClientRect().top)), high = Math.max(...['top', 'says', 'corner'].map(id => $(id).getBoundingClientRect().bottom));
+	view.inset = { top: high, bottom: innerHeight - low };
+}
+new ResizeObserver(frameUp).observe($('top')); addEventListener('resize', frameUp);
 // The hint for the puzzle you stand at, or else the next one
 function tip() { const acts = game.acts, x = game.sim.s.players[Math.max(0, game.seat)].x, at = acts ? acts.findLastIndex(a => a.from <= x) : 0, words = acts?.slice(Math.max(0, at)).find(a => a.tip)?.tip ?? game.tip ?? ''; if ($('tip').textContent !== words) $('tip').textContent = words; }
 (function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
@@ -309,6 +326,6 @@ addEventListener('pagehide', () => { game.link?.close(); });
 // Links: ?room=CODE joins straight away. After a reload, the host gets the same room back.
 const invited = cleanCode(query.get('room'));
 sessionStorage.removeItem('again'); // it loaded, so a later miss may reload once more
-if (query.has('bot')) { game.bot = testBot; game.lag = +query.get('lag') || 0; game.loss = +query.get('loss') || 0; window.game = game; }
+if (query.has('bot')) { game.bot = testBot; game.lag = +query.get('lag') || 0; game.loss = +query.get('loss') || 0; window.game = game; window.view = view; }
 if (invited.length === 5) { $('code').value = invited; busy(async () => { await (sessionStorage.hosting === invited ? game.startHosting(invited) : game.joinRoom(invited)); wear(myHat()); }, 'Joining…'); }
 refresh();
