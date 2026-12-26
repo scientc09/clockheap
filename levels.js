@@ -388,7 +388,7 @@ export function* playLevel(t, acts) {
 		if (act) { yield* playGroup(t, [{ from, wide, act, order }], 2); continue; }
 		const ahead = () => t.P().x > t.O().x, here = p => p.x > from && p.support !== -1;
 		const left = () => t.O().inExit || t.O().x > from + 4.4 || Math.abs(t.O().y - t.P().y) > 0.5 && t.O().x > from + 2.6; // online, a friend may already be on the way
-		while (!(t.at > 20 && left()) && !(here(t.O()) && here(t.P()) && Math.abs(t.P().x - from - (ahead() ? 3.6 : 1.8)) < 0.2 && Math.abs(t.O().x - from - (ahead() ? 1.8 : 3.6)) < 0.2 && Math.abs(t.P().vx) + Math.abs(t.O().vx) < 0.1)) { t.at = Math.abs(t.P().x - from - (ahead() ? 3.6 : 1.8)) < 0.2 || Math.abs(t.P().x - from - 1.8) < 0.2 ? (t.at || 0) + 1 : 0; yield { move: t.toward(from + (ahead() ? 3.6 : 1.8)) }; }
+		while (!(t.at > 20 && left()) && !(t.at > 180 && here(t.O())) && !(here(t.O()) && here(t.P()) && Math.abs(t.P().x - from - (ahead() ? 3.6 : 1.8)) < 0.2 && Math.abs(t.O().x - from - (ahead() ? 1.8 : 3.6)) < 0.2 && Math.abs(t.P().vx) + Math.abs(t.O().vx) < 0.1)) { t.at = Math.abs(t.P().x - from - (ahead() ? 3.6 : 1.8)) < 0.2 || Math.abs(t.P().x - from - 1.8) < 0.2 ? (t.at || 0) + 1 : 0; yield { move: t.toward(from + (ahead() ? 3.6 : 1.8)) }; }
 		t.at = 0;
 		yield* (ahead() ? front : back)(t);
 	}

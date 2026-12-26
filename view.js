@@ -171,7 +171,8 @@ export class View {
 			if (on) { const l = g.createLinearGradient(0, f.y, 0, f.y + f.h); l.addColorStop(0, '#bff4ff66'); l.addColorStop(1, '#bff4ff00'); g.fillStyle = l; g.fillRect(f.x, f.y, f.w, f.h); }
 			for (let k = 0; k < 7; ++k) { const u = ((on ? still * 0.9 : 0) + k * 0.37) % 1, sx = f.x + 0.25 + (k * 0.71 % 1) * (f.w - 0.5), y = f.y + u * (f.h - 0.7); if (on) { g.globalAlpha = Math.sin(u * Math.PI) * 0.8; line(sx, y, sx, y + 0.6, 0.06, '#e6fbff'); } } g.globalAlpha = 1;
 		}
-		for (const t of r.terrain) {
+		for (const real of r.terrain) {
+			const t = real.y > b.y ? real : { ...real, y: real.y - 30, h: real.h + 30 }; // a tall phone sees below the room
 			if (!seen(t)) continue;
 			const low = Math.max(t.y, cam.y - tall / 2 - 1), top = t.y + t.h, left = Math.max(t.x, cam.x - cam.w / 2 - 2), right = Math.min(t.x + t.w, cam.x + cam.w / 2 + 2);
 			const skin = g.createLinearGradient(0, top, 0, Math.max(t.y, top - 4)); skin.addColorStop(0, theme.body[0]); skin.addColorStop(1, theme.body[1]);
