@@ -151,6 +151,8 @@ const golds = (size, chapter) => LEVELS.reduce((sum, l, i) => { const r = (chapt
 const prize = (k, words) => { const p = make('span', 'prize' + (words ? '' : ' won')); if (k >= 0) p.append(medal(k)); if (words) { const [name, ...rest] = words.split(/ (?=\d+ s)/); if (rest.length) p.append(make('span', 'metal', name)); p.append(make('span', '', rest[0] || name)); } return p; };
 const hatPic = kind => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 96; g.setTransform(100, 0, 0, -100, 48, 68); drawHat(kind, brush(g)); return c; };
 const brush = g => ({ g, box: (q, f, r = 0) => { g.fillStyle = f; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, r); g.fill(); }, disc: (x, y, rx, f, ry = rx) => { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); }, line: (ax, ay, bx, by, w, f) => { g.strokeStyle = f; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); } });
+// Deaths since the room opened
+const skulls = s => { const n = +s.deaths || 0, x = make('em', 'deaths', `💀 ${n}`); x.setAttribute('aria-label', `${n} death${n === 1 ? '' : 's'}`); x.title = x.getAttribute('aria-label'); return x; }, deathsLine = () => `${game.deaths} death${game.deaths === 1 ? '' : 's'} in total`;
 let shown = '', shownHats = '', result = null;
 function finish() {
 	const s = game.sim.s, name = levelOf(game.room).name + '|' + game.size, old = best[name], cogs = cogsOf(s.cogs), record = !old || s.total < old.t, had = purse();
@@ -159,8 +161,8 @@ function finish() {
 	const now = purse(), hat = HATS.findLastIndex(h => h[1] > had && h[1] <= now); result = { at: performance.now() };
 	const k = medalOf(game.room, game.size, s.total), away = k > 0 ? s.total / 60 - limitOf(game.room, game.size, k - 1) : 0;
 	$('medals').hidden = k < 0; if (k >= 0) $('medals').replaceChildren(...[2, 1, 0].map(n => { const li = make('li', n === k ? 'won' : n < k ? 'missed' : 'passed'); li.style.setProperty('--m', MEDALS[n][2]); li.append(medal(n), make('b', '', MEDALS[n][0]), make('small', '', n === 2 ? 'Finish' : `${limitOf(game.room, game.size, n)} s`)); return li; })); $('donename').textContent = isMix(game.room) ? 'Surprise level cleared!' : game.room + 1 === LEVELS.length ? 'You finished every level!' : LEVELS[game.room + 1].first ? 'Chapter complete!' : 'You did it together!';
-	$('doneline').textContent = `${seconds(s.total)}${old && record ? ', new best time' : ''}. ${cogs} of 3 cogs.${away ? ` ${MEDALS[k - 1][0]} was ${Math.max(0.1, away).toFixed(1)} s away!` : ''}`;
-	$('awards').replaceChildren(...game.awards.filter(([i]) => game.seats[i].taken).map(([i, a]) => { const li = make('li'), t = make('span'); t.append(make('b', '', AWARDS[a][0]), make('small', '', (i === game.seat ? 'You ' : '') + AWARDS[a][1])); li.append(face(i), t); return li; }));
+	$('doneline').textContent = `${seconds(s.total)}${old && record ? ', new best time' : ''}. ${cogs} of 3 cogs. ${game.deaths ? deathsLine() : 'No deaths yet'}.${away ? ` ${MEDALS[k - 1][0]} was ${Math.max(0.1, away).toFixed(1)} s away!` : ''}`;
+	$('awards').replaceChildren(...game.awards.filter(([i]) => game.seats[i].taken).map(([i, a]) => { const li = make('li'), t = make('span'); t.append(make('b', '', AWARDS[a][0]), make('small', '', (i === game.seat ? 'You ' : '') + AWARDS[a][1])); li.append(face(i), t, skulls(game.seats[i])); return li; }));
 	$('newhat').hidden = hat < 1; if (hat > 0) { $('newhat').replaceChildren(hatPic(hat), `New hat: ${HATS[hat][0]}. Put it on`); $('newhat').onclick = () => { wear(hat); $('newhat').hidden = true; }; }
 }
 
@@ -264,12 +266,13 @@ function refresh() {
 	const party = Math.max(game.party, here); [...$('sizes').children].forEach((b, i) => { b.setAttribute('aria-pressed', i + 2 === party); b.disabled = !game.host || i + 2 < here; }); $('partyname').textContent = game.host ? 'How many are playing?' : `Playing with ${party}`;
 	const next = upNext(party), k = progress(party); $('upnextwhen').textContent = `${k.done ? 'Up next' : 'First up'} for ${party} players`; $('upnextname').textContent = names[next]; $('upnextline').textContent = k.done ? `${k.done} of ${LEVELS.length} levels done, ${k.cogs} cogs found` : `${LEVELS.length} levels, built for ${party}`;
 	const up = [next, party, game.seats.map(s => s.taken ? s.skin + '/' + s.hat : '-')].join(); if (up !== upKey) { upKey = up; const c = document.createElement('canvas'); c.id = 'upnextpic'; $('upnextpic').replaceWith(c); shoot(c, next, party); }
+	$('deaths').textContent = game.deaths ? `💀 ${deathsLine()}` : 'No deaths yet';
 	$('seats').replaceChildren(...game.seats.flatMap((s, i) => {
 		if (!s.taken && i < party) { const li = make('li', 'empty'); li.append(make('i'), 'Waiting for a friend'); return [li]; }
 		if (!s.taken) return [];
 		const li = document.createElement('li'), dot = document.createElement('i'), state = document.createElement('span');
 		dot.style.background = COLOURS[i]; state.textContent = i === 0 ? 'host' : s.ready ? 'ready' : 'choosing';
-		li.append(dot, nameOf(s.skin) + (i === game.seat ? ' (you)' : ''), state);
+		li.append(dot, nameOf(s.skin) + (i === game.seat ? ' (you)' : ''), skulls(s), state);
 		return [li];
 	}));
 	const key = [...game.pics.keys()].join() + '|' + me?.skin;
@@ -308,17 +311,25 @@ function aim(t) {
 	if (key !== aimed) { aimed = key; $('goalmedal').replaceChildren(medal(k)); $('goal').style.setProperty('--tone', MEDALS[k][2]); }
 	$('goalwords').textContent = end ? `${MEDALS[k][0]} ${Math.max(0, Math.ceil(end - t / 60))} s left` : 'Bronze'; $('goalbar').hidden = !end; $('goalbar').style.setProperty('--part', end ? Math.max(0, (end - t / 60) / (end - from)) : 0);
 }
-// Tells the camera which part of the screen is free of buttons
+// Tells the picture how much of the screen the touch buttons take
+let spots = [];
 function frameUp() {
 	if (!document.body.classList.contains('thumbs')) { view.inset = null; return; }
 	document.body.style.setProperty('--hud', $('top').offsetHeight + 'px'); // upright, the small buttons sit right below the title
-	const low = Math.min(...[...$('touch').children].map(b => b.getBoundingClientRect().top)), high = Math.max(...(innerWidth > innerHeight ? ['top'] : ['top', 'says', 'corner']).map(id => $(id).getBoundingClientRect().bottom));
-	view.inset = { top: high, bottom: innerHeight - low };
+	spots = [...$('touch').children].map(b => [b, b.getBoundingClientRect()]);
+	view.inset = { bottom: innerHeight - Math.min(...spots.map(q => q[1].top)) };
+}
+// A button nearly disappears while somebody is behind it
+function peek() {
+	if (!view.inset || !view.cam || game.phase !== 'playing') return;
+	const c = view.c, z = c.clientWidth / view.cam.w, mid = view.mid * c.clientHeight / c.height;
+	const toys = game.sim.s.players.flatMap((p, i) => { if (!p.present) return []; const q = game.at(i); return [[(q.x - view.cam.x) * z + c.clientWidth / 2, mid - (q.y - view.cam.y) * z]]; });
+	for (const [b, r] of spots) b.classList.toggle('thin', toys.some(([x, y]) => x + z * 0.5 > r.left && x - z * 0.5 < r.right && y > r.top && y - z < r.bottom));
 }
 new ResizeObserver(frameUp).observe($('top')); addEventListener('resize', frameUp);
 // The hint for the puzzle you stand at, or else the next one
 function tip() { const acts = game.acts, x = game.sim.s.players[Math.max(0, game.seat)].x, at = acts ? acts.findLastIndex(a => a.from <= x) : 0, words = acts?.slice(Math.max(0, at)).find(a => a.tip)?.tip ?? game.tip ?? ''; if ($('tip').textContent !== words) $('tip').textContent = words; }
-(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
+(function frame() { requestAnimationFrame(frame); const dt = advance(); view.draw(dt); peek(); if (game.phase === 'menu' || game.phase === 'lobby') develop(dt); score(); if (result) $('nextbar').style.setProperty('--part', Math.min(1, (performance.now() - result.at) / REST)); })();
 new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)']))).onmessage = () => { if (document.hidden) advance(); };
 addEventListener('resize', () => { for (const q of shots.values()) { q.pic = null; q.drawn = -1; } });
 addEventListener('pagehide', () => { game.link?.close(); });

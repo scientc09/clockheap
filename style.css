@@ -108,3 +108,7 @@ body.thumbs { --b: clamp(5.6rem, min(21vw, 31vh), 8rem); --a: calc(var(--b) * .7
 @media (max-width: 600px) { #cards .level .words { text-align: center; } #cards .level .foot { justify-content: center; gap: .15rem .4rem; } #cards .foot > span:first-child { white-space: nowrap; } #cards .page.chapters .words { text-align: center; grid-template-columns: 100%; } }
 /* Upright, the host has eight small buttons in one row */
 @media (orientation: portrait) and (max-width: 480px) { .thumbs #says, .thumbs #corner { gap: .22rem; } .thumbs #says button { min-width: 1.9rem; padding: 0 .38rem; font-size: .74rem; } .thumbs #corner button { min-width: 0; width: 2rem; } .thumbs #says button::after, .thumbs #corner button::after { inset: -.4rem -.1rem; } }
+#touch button { transition: opacity .15s; } #touch button.thin { opacity: .22; }
+#deaths { margin: .6rem 0 -.4rem; text-align: center; font-weight: 700; } .deaths { flex: none; font-style: normal; font-weight: 700; font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; } #seats .deaths { margin-left: auto; } #seats .deaths + span { margin-left: .3rem; } #awards .deaths { margin-left: auto; }
+@media (max-width: 600px) { #awards { grid-template-columns: minmax(0, 1fr); gap: .3rem; } #awards li { justify-content: flex-start; padding: .25rem .7rem; } #awards small { display: none; } }
+@media (max-height: 560px) { #awards li { gap: .35rem; } #awards .deaths { font-size: .75rem; } #awards b { font-size: .8rem; } }

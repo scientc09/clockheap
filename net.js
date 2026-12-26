@@ -26,7 +26,8 @@ const unpack = s => ({ ...s, players: s.players.map(p => p ? Object.fromEntries(
 export class Game {
 	constructor({ changed, problem }) {
 		this.changed = changed; this.problem = problem;
-		this.seats = Array.from({ length: MAX }, () => ({ taken: false, here: false, ready: false, skin: 0, hat: 0 }));
+		this.seats = Array.from({ length: MAX }, () => ({ taken: false, here: false, ready: false, skin: 0, hat: 0, deaths: 0 }));
+		this.deaths = 0; this.deathsOf = new Map(); // since the room opened; by person, so somebody who comes back keeps their number
 		this.awards = []; this.tally = new Tally();
 		this.phase = 'off'; this.seat = -1; this.room = 0; this.code = ''; this.host = false;
 		this.pics = new Map(); // id -> { name, data }: characters people in this room brought along
@@ -175,7 +176,7 @@ export class Game {
 	sit(i, who) {
 		const s = this.seats[i];
 		if (!s.taken) { const mine = [...this.pics.keys()]; Object.assign(s, { skin: mine.length ? mine[i % mine.length] : FIRST[i], ready: false }); }
-		Object.assign(s, { taken: true, here: true, token: who });
+		Object.assign(s, { taken: true, here: true, token: who, deaths: this.deathsOf.get(who) || 0 });
 		this.sim.join(i);
 	}
 	gone(c) {
@@ -190,7 +191,7 @@ export class Game {
 		}
 		this.share();
 	}
-	free(i) { Object.assign(this.seats[i], { taken: false, here: false, ready: false, skin: 0, hat: 0, token: '' }); this.sim.s.players[i].roster = 0; }
+	free(i) { Object.assign(this.seats[i], { taken: false, here: false, ready: false, skin: 0, hat: 0, deaths: 0, token: '' }); this.sim.s.players[i].roster = 0; }
 	say(k) { // little call-outs, so two players can team up without a voice call
 		if (!Number.isInteger(k) || k < 0 || k > 3 || this.seat < 0) return;
 		if (this.host) this.spread(0, k); else { this.send(this.link, { t: 'say', k }); this.heard?.(this.seat, k); }
@@ -203,8 +204,8 @@ export class Game {
 	setReady(i, ready) { if (this.phase === 'lobby' && this.seats[i]) { this.seats[i].ready = ready; this.share(); } }
 	share() {
 		if (!this.host) return;
-		const seats = this.seats.map(({ taken, here, ready, skin, hat }) => ({ taken, here, ready, skin, hat }));
-		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, party: this.party, menu: this.menu, awards: this.awards, s: pack(this.sim.s) });
+		const seats = this.seats.map(({ taken, here, ready, skin, hat, deaths }) => ({ taken, here, ready, skin, hat, deaths }));
+		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, party: this.party, menu: this.menu, awards: this.awards, deaths: this.deaths, s: pack(this.sim.s) });
 		this.changed();
 	}
 	setParty(n) { if (this.host && this.phase === 'lobby') { this.party = Math.max(2, Math.min(MAX, n)); this.share(); } }
@@ -265,7 +266,7 @@ export class Game {
 			this.link.version = m.n;
 			if (m.room !== this.room || m.size !== this.size) this.load(m.room, m.size);
 			m.s = unpack(m.s);
-			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase; this.party = +m.party || 2; this.menu = m.menu?.likes ? m.menu : { chapter: -1, likes: {} };
+			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase; this.party = +m.party || 2; this.deaths = +m.deaths || 0; this.menu = m.menu?.likes ? m.menu : { chapter: -1, likes: {} };
 			this.menu.mixes = (Array.isArray(this.menu.mixes) ? this.menu.mixes : []).filter(isMix).slice(0, 4);
 			this.awards = (Array.isArray(m.awards) ? m.awards : []).filter(a => this.seats[a?.[0]] && AWARDS[a[1]]);
 			this.sim.s = m.s; this.snapTick = m.s.tick; this.snapTime = performance.now(); this.pending = [];
@@ -325,7 +326,7 @@ export class Game {
 		inputs[0] = this.bot ? this.bot(this.sim, 0) : keys();
 		for (const c of this.guests) if (c.seat >= 0) { inputs[c.seat] = this.nextInput(c); s.ack[c.seat] = c.last.seq; }
 		const event = this.sim.step(inputs); this.tally.look(this.sim);
-		if (event === 'failed') { for (const c of this.guests) this.forget(c); this.share(); }
+		if (event === 'failed') { for (const i of this.sim.lost) { const q = this.seats[i]; ++this.deaths; this.deathsOf.set(q.token, ++q.deaths); } for (const c of this.guests) this.forget(c); this.share(); }
 		if (event === 'cleared') { this.phase = 'cleared'; this.awards = this.tally.result(this.seats.flatMap((q, i) => q.here ? [i] : [])); this.clearedAt = performance.now(); (this.times ||= []).push([this.room + 1, this.sim.s.total / 60]); this.share(); }
 		if (this.sim.s.tick % (this.guests.length > 4 ? 3 : 2) === 0) { const now = { t: 's', r: this.room, s: pack(this.sim.s) }; for (const c of this.guests) this.send(c, now); }
 	}

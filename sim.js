@@ -402,8 +402,10 @@ export class Sim {
 		this.updateItem(inputs);
 		this.updateChase();
 		r.cogs.forEach((c, n) => { const near = { x: c.x - REACH, y: c.y - REACH, w: c.w + REACH * 2, h: c.h + REACH * 2 }; if (!(s.cogs >> n & 1) && SLOTS.some(i => this.solid(i) && overlaps(this.box(i), near))) s.cogs |= 1 << n; });
-		if (SLOTS.some(i => { const a = this.box(i); return this.solid(i) && (a.y < r.bounds.y - 3 || this.caught(a) || r.hazards.some(h => overlaps(a, h)) || r.sweepers.some((_, n) => overlaps(a, this.sweeperBox(n)))); })) {
+		const lost = SLOTS.filter(i => { const a = this.box(i); return this.solid(i) && (a.y < r.bounds.y - 3 || this.caught(a) || r.hazards.some(h => overlaps(a, h)) || r.sweepers.some((_, n) => overlaps(a, this.sweeperBox(n)))); });
+		if (lost.length) {
 			if (!authority) return '';
+			this.lost = lost; // who it was, for the death count
 			this.restart(false);
 			return 'failed';
 		}
