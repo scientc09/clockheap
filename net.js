@@ -1,9 +1,9 @@
 // Rooms over the internet. Browsers talk to each other directly (WebRTC); the free public PeerJS service only introduces them.
 // The host runs the real game. Everybody else sends key presses, predicts, and corrects from the host's snapshots.
-import { DT, MAX, MAX_AGE, Sim, parseRoom, testBot } from './sim.js';
-import { ROOMS } from './rooms.js';
+import { DT, MAX, MAX_AGE, Sim, freshPlayer, parseRoom } from './sim.js';
+import { LEVELS, forGroup } from './levels.js';
 
-export const VERSION = 1, TOYS = 4, MAX_PICS = 24;
+export const VERSION = 2, TOYS = 16, MAX_PICS = 24;
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O: easy to read out loud
 const PREFIX = 'clockheap-v1-';
 export const cleanCode = text => String(text || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
@@ -13,19 +13,27 @@ const round = (_, v) => typeof v === 'number' ? Math.round(v * 1e5) / 1e5 : v;
 const idle = () => Array.from({ length: MAX }, () => ({ move: 0, jump: false, age: 0 }));
 const isPicture = d => typeof d === 'string' && d.length < 200000 && /^data:image\/(png|webp);base64,[A-Za-z0-9+/=]+$/.test(d);
 
+const FIRST = [15, 7, 6, 8, 11, 12, 14, 9, 13, 4]; // who you are until you choose: no two alike
+// Toys travel as short lists; empty seats as 0
+const BLANK = freshPlayer(), KEYS = Object.keys(BLANK);
+const pack = s => ({ ...s, players: s.players.map(p => p.roster || p.present ? KEYS.map(k => p[k]) : 0) });
+const unpack = s => ({ ...s, players: s.players.map(p => p ? Object.fromEntries(KEYS.map((k, i) => [k, p[i]])) : { ...BLANK }) });
+
 export class Game {
 	constructor({ changed, problem }) {
 		this.changed = changed; this.problem = problem;
 		this.seats = Array.from({ length: MAX }, () => ({ taken: false, here: false, ready: false, skin: 0 }));
 		this.phase = 'off'; this.seat = -1; this.room = 0; this.code = ''; this.host = false;
 		this.pics = new Map(); // id -> { name, data }: characters people in this room brought along
-		this.sim = new Sim(parseRoom(ROOMS[0]));
+		this.size = 2; const first = forGroup(0, 2); this.tip = first.tip; this.sim = new Sim(parseRoom(first.text));
 		this.guests = []; this.pending = []; this.seq = 0; this.time = 0; this.clearedAt = 0;
 		this.stats = { fixes: 0, sum: 0, most: 0 };
 		this.lag = 0; this.loss = 0; // for tests
 		this.from = this.sim.s.players.map(p => ({ x: p.x, y: p.y })); this.off = this.from.map(() => ({ x: 0, y: 0 })); this.travelFrom = [];
 	}
-	load(room) { this.room = room; this.sim = new Sim(parseRoom(ROOMS[room]), this.sim.s.attempt); }
+	// Every level has its own version for every number of friends
+	load(room, size) { const l = forGroup(room, size); this.room = room; this.size = size; this.tip = l.tip; this.sim = new Sim(parseRoom(l.text), this.sim.s.attempt); }
+	here() { return Math.max(2, this.seats.filter(s => s.here).length); }
 
 	// ---- Meeting up
 	openPeer(id) {
@@ -144,7 +152,7 @@ export class Game {
 		if (m.t === 'restart' && c.seat >= 0) this.restart(false);
 		if (m.t === 'say' && c.seat >= 0 && [0, 1, 2, 3].includes(m.k) && performance.now() - (c.said || 0) > 250) { c.said = performance.now(); this.spread(c.seat, m.k); }
 		if (m.t === 'in' && this.phase === 'playing' && m.a === this.sim.s.attempt && m.r === this.room && Array.isArray(m.c)) for (const k of m.c.slice(0, 10)) {
-			if (Array.isArray(k) && k.every(Number.isFinite) && k[0] > c.newest) { c.newest = k[0]; c.queue.push({ seq: k[0], move: Math.sign(k[1]), jump: !!k[2], stamp: k[3] }); }
+			if (Array.isArray(k) && k.every(Number.isFinite) && k[0] > c.newest) { c.newest = k[0]; c.queue.push({ seq: k[0], move: Math.sign(k[1]), jump: !!k[2], stamp: k[3], act: !!k[4] }); }
 		}
 	}
 	forget(c) { c.queue = []; c.last = { seq: 0, move: 0 }; c.filling = true; }
@@ -156,7 +164,7 @@ export class Game {
 	}
 	sit(i, who) {
 		const s = this.seats[i];
-		if (!s.taken) { const mine = [...this.pics.keys()]; Object.assign(s, { skin: mine.length ? mine[i % mine.length] : i % TOYS, ready: false }); }
+		if (!s.taken) { const mine = [...this.pics.keys()]; Object.assign(s, { skin: mine.length ? mine[i % mine.length] : FIRST[i], ready: false }); }
 		Object.assign(s, { taken: true, here: true, token: who });
 		this.sim.join(i);
 	}
@@ -184,59 +192,61 @@ export class Game {
 	share() {
 		if (!this.host) return;
 		const seats = this.seats.map(({ taken, here, ready, skin }) => ({ taken, here, ready, skin }));
-		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, s: this.sim.s });
+		for (const c of this.guests) this.send(c, { t: 'lobby', n: this.version = (this.version || 0) + 1, seats, seat: c.seat, phase: this.phase, room: this.room, size: this.size, s: pack(this.sim.s) });
 		this.changed();
 	}
 	canStart() { const here = this.seats.filter(s => s.here); return this.phase === 'lobby' && here.length > 1 && here.every((s, i) => s.ready || s === this.seats[0]); }
 	begin(room, phase) {
-		this.load(room);
-		this.phase = phase;
 		for (let i = 0; i < MAX; ++i) if (this.seats[i].taken && !this.seats[i].here) this.free(i);
 		if (phase === 'lobby') for (const s of this.seats) s.ready = false;
-		const now = this.phase; this.phase = 'lobby'; // friends who came mid-room sit down now
+		const now = phase; this.phase = 'lobby'; // friends who came mid-room sit down now
 		for (const c of this.guests) if (c.seat < 0) this.seatGuest(c);
 		this.phase = now;
+		this.load(room, this.here());
 		this.seats.forEach((s, i) => { if (s.here) this.sim.join(i); });
 		this.restart(true, true);
 	}
 	start() { if (this.canStart()) this.begin(this.room, 'playing'); }
 	choose(room) { if (this.host && this.phase === 'lobby') { const ready = this.seats.map(s => s.ready); this.begin(room, 'lobby'); this.seats.forEach((s, i) => s.ready = ready[i]); this.share(); } }
-	next() { const more = this.room + 1 < ROOMS.length; this.begin(more ? this.room + 1 : 0, more ? 'playing' : 'lobby'); }
+	next() { const more = this.room + 1 < LEVELS.length; this.begin(more ? this.room + 1 : 0, more ? 'playing' : 'lobby'); }
 	toLobby() { if (this.host) this.begin(this.room, 'lobby'); }
 	restart(dropAbsent, always) {
 		if (!this.host) { this.send(this.link, { t: 'restart' }); return; }
 		if (this.phase !== 'playing' && !always) return;
+		if (dropAbsent && !always && this.here() !== this.size) { this.begin(this.room, 'playing'); return; } // somebody left: the version for those who stayed
 		this.sim.restart(dropAbsent);
 		for (const c of this.guests) this.forget(c);
 		this.share();
 	}
 	nextInput(c) {
 		// Presses arrive in clumps. Running dry means guessing, so keep a reserve of 3 ticks (50 ms).
-		let jump = false, stamp = this.sim.s.tick;
+		let jump = false, act = false, stamp = this.sim.s.tick;
 		if (!c.queue.length) c.filling = true;
 		if (c.queue.length >= 3) c.filling = false;
 		if (c.queue.length && !c.filling) do {
 			c.last = c.queue.shift();
 			if (c.last.jump && !jump) stamp = c.last.stamp;
-			jump = jump || c.last.jump;
+			jump = jump || c.last.jump; act = act || c.last.act;
 		} while (c.queue.length > 9);
-		return { move: c.last.move, jump, age: Math.max(0, Math.min(MAX_AGE, this.sim.s.tick - stamp)) };
+		return { move: c.last.move, jump, act, age: Math.max(0, Math.min(MAX_AGE, this.sim.s.tick - stamp)) };
 	}
 
 	// ---- Everybody else
 	fromHost(m) {
 		if (m.t === 'pic') this.takePic(this.link, m);
 		if (m.t === 'say' && Number.isInteger(m.i) && Number.isInteger(m.k)) this.heard?.(m.i, m.k);
-		if (m.t === 'lobby' && Array.isArray(m.seats) && m.seats.length === MAX && ROOMS[m.room]) {
+		if (m.t === 'lobby' && Array.isArray(m.seats) && m.seats.length === MAX && LEVELS[m.room] && Number.isInteger(m.size) && m.size > 1 && m.size <= MAX) {
 			if (m.n <= (this.link.version || 0)) return; // an older one that arrived late
 			if (!this.link.version) for (const id of this.pics.keys()) this.sendPic(this.link, id);
 			this.link.version = m.n;
-			if (m.room !== this.room) this.load(m.room);
+			if (m.room !== this.room || m.size !== this.size) this.load(m.room, m.size);
+			m.s = unpack(m.s);
 			this.seats = m.seats; this.seat = m.seat; this.phase = m.phase;
 			this.sim.s = m.s; this.snapTick = m.s.tick; this.snapTime = performance.now(); this.pending = [];
 			this.changed();
 		}
 		if (m.t === 's' && m.r === this.room && this.phase === 'playing') {
+			m.s = unpack(m.s);
 			const old = this.sim.s;
 			if (m.s.attempt < old.attempt || (m.s.attempt === old.attempt && m.s.tick <= this.snapTick)) return;
 			const before = this.seat >= 0 ? old.players[this.seat].x : 0, seen = old.players.map(p => ({ x: p.x, y: p.y }));
@@ -258,7 +268,7 @@ export class Game {
 	predict(command) {
 		const inputs = idle();
 		this.sim.s.players.forEach((p, i) => { inputs[i].move = p.vx > 1 ? 1 : p.vx < -1 ? -1 : 0; }); // others are assumed to keep going
-		inputs[this.seat] = { move: command.move, jump: command.jump, age: 0 };
+		inputs[this.seat] = { move: command.move, jump: command.jump, act: command.act, age: 0 };
 		this.sim.step(inputs, false);
 	}
 
@@ -286,23 +296,23 @@ export class Game {
 		for (const c of this.guests) if (performance.now() - c.heard > 12000) this.gone(c);
 		if (this.phase !== 'playing') return;
 		const inputs = idle(), s = this.sim.s;
-		inputs[0] = this.bot ? testBot(this.sim, 0) : keys();
+		inputs[0] = this.bot ? this.bot(this.sim, 0) : keys();
 		for (const c of this.guests) if (c.seat >= 0) { inputs[c.seat] = this.nextInput(c); s.ack[c.seat] = c.last.seq; }
 		const event = this.sim.step(inputs);
 		if (event === 'failed') { for (const c of this.guests) this.forget(c); this.share(); }
-		if (event === 'cleared') { this.phase = 'cleared'; this.clearedAt = performance.now(); (this.times ||= []).push([this.room + 1, this.sim.s.tick / 60]); this.share(); }
-		if (this.sim.s.tick % 2 === 0) for (const c of this.guests) this.send(c, { t: 's', r: this.room, s: this.sim.s });
+		if (event === 'cleared') { this.phase = 'cleared'; this.clearedAt = performance.now(); (this.times ||= []).push([this.room + 1, this.sim.s.total / 60]); this.share(); }
+		if (this.sim.s.tick % (this.guests.length > 4 ? 3 : 2) === 0) { const now = { t: 's', r: this.room, s: pack(this.sim.s) }; for (const c of this.guests) this.send(c, now); }
 	}
 	guestTick(keys) {
 		if (this.link && ++this.seq % 60 === 0) this.send(this.link, { t: 'alive' });
 		if (this.phase !== 'playing' || this.seat < 0) return;
-		const k = this.bot ? testBot(this.sim, this.seat) : keys();
+		const k = this.bot ? this.bot(this.sim, this.seat) : keys();
 		// Where the host's clock is right now, so a group jump is judged by when it was pressed
-		const command = { seq: this.seq, move: k.move, jump: k.jump, stamp: this.snapTick + Math.round((Math.min(500, performance.now() - this.snapTime) + this.trip()) / 1000 / DT) };
+		const command = { seq: this.seq, move: k.move, jump: k.jump, act: !!k.act, stamp: this.snapTick + Math.round((Math.min(500, performance.now() - this.snapTime) + this.trip()) / 1000 / DT) };
 		this.pending.push(command);
 		if (this.pending.length > 90) this.pending.shift();
 		this.predict(command);
-		if (this.seq % 2 === 0 || k.jump) this.send(this.link, { t: 'in', a: this.sim.s.attempt, r: this.room, c: this.pending.slice(-8).map(c => [c.seq, c.move, +c.jump, c.stamp]) });
+		if (this.seq % 2 === 0 || k.jump || k.act) this.send(this.link, { t: 'in', a: this.sim.s.attempt, r: this.room, c: this.pending.slice(-8).map(c => [c.seq, c.move, +c.jump, c.stamp, +c.act]) });
 	}
 	trip() {
 		if (this.link?.peerConnection && performance.now() - (this.asked || 0) > 2000) {

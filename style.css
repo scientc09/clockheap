@@ -19,5 +19,13 @@ button { cursor: pointer; font-weight: 650; touch-action: manipulation; } button
 #corner { position: fixed; top: max(.6rem, env(safe-area-inset-top)); right: .6rem; display: flex; gap: .35rem; } #corner button, #says button { font-size: .8rem; padding: .35rem .6rem; background: #fff8eae6; }
 #says { position: fixed; top: max(.6rem, env(safe-area-inset-top)); left: .6rem; display: flex; gap: .35rem; }
 #touch button { position: fixed; bottom: max(1.2rem, env(safe-area-inset-bottom)); width: 5rem; height: 5rem; border-radius: 50%; font-size: 1.6rem; background: #fff8eab0; } #touch [data-key=left] { left: 1rem; } #touch [data-key=right] { left: 6.8rem; } #touch [data-key=jump] { right: 1.2rem; width: 6rem; height: 6rem; }
+#touch [data-key=act] { right: 8rem; }
+kbd { font: inherit; font-weight: 700; font-size: .85em; padding: .05rem .45rem; border-radius: .4rem; border: 2px solid var(--line); border-bottom-width: 4px; background: #fff; } #howto { margin: 0 0 .8rem; font-size: .9rem; } @media (pointer: coarse) { #howto { display: none; } }
+#top #score { font-weight: 700; font-variant-numeric: tabular-nums; }
 #banner { position: fixed; bottom: 12%; left: 50%; transform: translateX(-50%); margin: 0; padding: .6rem 1.2rem; border-radius: 1rem; background: #fff8eaf2; font-weight: 700; text-align: center; }
 @media (max-width: 760px) { #corner, #says { flex-direction: column; } #says button { font-size: .72rem; } #top { max-width: 60vw; } }
+#made { margin: .3rem 0 0; font-size: .85rem; opacity: .8; } #made:empty { display: none; }
+#chapter { position: fixed; inset: 0; display: grid; place-content: center; gap: .3rem; text-align: center; background: #fff8eaf2; pointer-events: none; animation: chapter 3.2s ease both; } #chapter small { font-size: 1.1rem; font-weight: 700; color: #b94735; } #chapter b { font-size: clamp(2.4rem, 9vw, 5rem); line-height: 1.1; } #chapter span { font-size: 1.2rem; }
+@keyframes chapter { 0% { opacity: 0; } 10%, 75% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+#start { position: sticky; bottom: -1.4rem; margin: .5rem -1.4rem -1.4rem; padding: .4rem 1.4rem 1.1rem; background: var(--cream); } #start #hint { margin: .5rem 0 0; }
+#seats:has(li:nth-child(5)) { grid-template-columns: 1fr 1fr; } #seats:has(li:nth-child(5)) li { padding: .25rem .5rem; gap: .35rem; font-size: .85rem; }

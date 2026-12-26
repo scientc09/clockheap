@@ -1,7 +1,7 @@
 // The rules of Clockheap for the browser: a port of Source/ClockheapCore, checked by tests/web_sim.mjs.
 // Units are tiles, y points up, a player's x is the middle and y the feet.
-export const MAX = 8, DT = 1 / 60, W = 0.7, H = 0.9, JUMP_WINDOW = 12, MAX_AGE = 15, FLIGHT = 1.1;
-const RUN = 7, GRAVITY = 36, JUMP = 12, MAX_FALL = 20, GROUND = 70, AIR = 45, BUFFER = 0.1, COYOTE = 0.07, SKIN = 0.001;
+export const MAX = 10, DT = 1 / 60, W = 0.7, H = 0.9, JUMP_WINDOW = 12, MAX_AGE = 15, FLIGHT = 1.1;
+const RUN = 7, GRAVITY = 36, JUMP = 12, MAX_FALL = 20, GROUND = 70, AIR = 45, BUFFER = 0.1, COYOTE = 0.07, THROW_X = 10, THROW_Y = 14, STRETCH = 2.5, PULL = 60, SLING = 17, SKIN = 0.001;
 export const NONE = -1, PLATFORM = 1, PLAYER = 32; // what a toy stands on; 0 is terrain
 export const WAITING = 0, CARRIED = 1, FLYING = 2, LANDED = 3; // the relay item
 
@@ -10,17 +10,20 @@ const approach = (from, to, step) => from < to ? Math.min(from + step, to) : Mat
 const SLOTS = [...Array(MAX).keys()];
 
 export function parseRoom(text) {
-	const r = { name: '', spawns: [], terrain: [], hazards: [], mats: [], platforms: [], triggers: [], raft: -1, ribbon: 0, relay: null, sweepers: [], flags: [] };
+	const r = { name: '', spawns: [], terrain: [], hazards: [], mats: [], platforms: [], triggers: [], raft: -1, ribbon: 0, relay: null, sweepers: [], flags: [], cogs: [], seesaws: [], dark: false };
 	text.split('\n').forEach((line, i) => {
 		const words = line.split('#')[0].trim().split(/\s+/), word = words.shift();
 		if (!word) return;
 		if (word === 'name') { r.name = line.trim().slice(5).trim(); return; }
 		const num = () => { const n = Number(words.shift()); if (!Number.isFinite(n)) throw Error(`line ${i + 1}: ${line}`); return n; };
 		const box = () => ({ x: num(), y: num(), w: num(), h: num() });
-		const target = name => name === 'item' || name === 'tray' ? name : r.platforms.findIndex(p => p.name === name);
+		const target = name => name === 'item' || name === 'tray' || name === 'light' ? name : r.platforms.findIndex(p => p.name === name);
 		if (word === 'bounds' || word === 'item' || word === 'exit') r[word] = box();
 		else if (word === 'terrain') r.terrain.push(box());
 		else if (word === 'hazard') r.hazards.push(box());
+		else if (word === 'dark') r.dark = true;
+		else if (word === 'cog') r.cogs.push({ x: num() - 0.3, y: num() - 0.3, w: 0.6, h: 0.6 });
+		else if (word === 'seesaw') r.seesaws.push({ stomp: box(), pad: box(), speed: num() });
 		else if (word === 'flag') r.flags.push(box());
 		else if (word === 'sweeper') r.sweepers.push({ box: box(), dx: num(), dy: num(), seconds: num() });
 		else if (word === 'spawn') r.spawns.push({ x: num(), y: num() });
@@ -34,16 +37,17 @@ export function parseRoom(text) {
 		}
 		else if (word === 'recall' || word === 'arm') r.triggers.push({ kind: word, box: box(), platform: r.raft });
 		else if (word === 'plate' || word === 'latch' || word === 'crowd') r.triggers.push({ kind: word, box: box(), platform: target(words.shift()) });
+		else if (word === 'heavy') { const b = box(), need = num(); r.triggers.push({ kind: word, box: b, need, platform: target(words.shift()) }); }
 		else if (word === 'rafttop') r.triggers.push({ kind: word, platform: target(words.shift()) });
 		else if (word === 'relay') r.relay = { toss: box(), tunnel: box(), pocket: { x: num(), y: num() }, chute: { x: num(), y: num() } };
 		else throw Error(`line ${i + 1}: ${line}`);
 		if (words.length || r.triggers.at(-1)?.platform === -1) throw Error(`line ${i + 1}: ${line}`);
 	});
-	if (!r.bounds || !r.item || !r.exit || r.spawns.length < MAX) throw Error('a room needs bounds, item, exit and 8 spawns');
+	if (!r.bounds || !r.item || !r.exit || r.spawns.length < 2) throw Error('a room needs bounds, item, exit and spawns');
 	return r;
 }
 
-const freshPlayer = () => ({ x: 0, y: 0, vx: 0, vy: 0, coyote: 0, buffer: 0, support: NONE, facing: 1, roster: 0, present: 0, inExit: 0, exitLock: 0, fromMate: 0 });
+export const freshPlayer = () => ({ x: 0, y: 0, vx: 0, vy: 0, coyote: 0, buffer: 0, support: NONE, facing: 1, roster: 0, present: 0, inExit: 0, exitLock: 0, fromMate: 0, thrown: 0, five: 0 });
 
 export class Sim {
 	constructor(room, attempt = 0) {
@@ -52,7 +56,7 @@ export class Sim {
 	}
 	fresh(attempt) {
 		const n = this.r.platforms.length;
-		return { attempt, tick: 0, ack: Array(MAX).fill(0), travel: Array(n).fill(0), hold: Array(n).fill(0), active: 0, flag: 0, collected: 0, cleared: 0, vote: Array(MAX).fill(0),
+		return { attempt, tick: 0, total: 0, ack: Array(MAX).fill(0), travel: Array(n).fill(0), hold: Array(n).fill(0), active: 0, flag: 0, cogs: 0, throws: 0, fives: 0, launches: 0, slings: 0, collected: 0, cleared: 0, vote: Array(MAX).fill(0),
 			board: 0, raftLevel: 0, raftPending: 0, raftArmed: 0, relay: WAITING, carrier: -1, relayTime: 0, players: SLOTS.map(freshPlayer) };
 	}
 	openPart(i) { const p = this.r.platforms[i]; return this.s.travel[i] / Math.hypot(p.dx, p.dy); }
@@ -64,6 +68,7 @@ export class Sim {
 	votesNeeded() { return Math.max(1, Math.floor((this.s.players.filter(p => p.roster && p.present).length * 3 + 3) / 4)); }
 	// Dangers that swing back and forth
 	sweeperBox(n, tick = this.s.tick) { const w = this.r.sweepers[n], t = 0.5 - 0.5 * Math.cos(tick * DT / w.seconds * 2 * Math.PI); return { ...w.box, x: w.box.x + w.dx * t, y: w.box.y + w.dy * t }; }
+	weight(t) { return SLOTS.filter(i => this.solid(i) && overlaps(this.box(i), t.box)).length; } // how many stand on a heavy pad
 	on(t) { return this.s.active >> t & 1; }
 
 	blocked(i) {
@@ -73,13 +78,13 @@ export class Sim {
 	}
 	place(i) {
 		const { roster, present } = this.s.players[i], f = this.r.flags[this.s.flag - 1];
-		const at = f ? { x: f.x + 0.45 + i * Math.min(0.8, (f.w - 0.9) / (MAX - 1)), y: f.y } : this.r.spawns[i];
+		const at = f ? { x: f.x + 0.45 + SLOTS.filter(j => j < i && this.s.players[j].roster).length * Math.min(0.85, (f.w - 0.9) / Math.max(1, this.rosterCount() - 1)), y: f.y } : this.r.spawns[i % this.r.spawns.length];
 		this.s.players[i] = { ...freshPlayer(), roster, present, x: at.x, y: at.y };
 	}
 	// Everybody goes back together, to the last flag the whole team reached. dropAbsent: stop waiting for disconnected toys.
 	restart(dropAbsent) {
-		const { players, flag } = this.s;
-		this.s = { ...this.fresh(this.s.attempt + 1), players, flag };
+		const { players, flag, cogs, total } = this.s;
+		this.s = { ...this.fresh(this.s.attempt + 1), players, flag, cogs, total: flag ? total : 0 }; // the clock runs on from a checkpoint
 		for (const i of SLOTS) {
 			if (dropAbsent) players[i].roster = players[i].present;
 			this.place(i);
@@ -203,7 +208,9 @@ export class Sim {
 		p.buffer = input.jump ? BUFFER : Math.max(0, p.buffer - DT);
 		p.coyote = grounded ? COYOTE : Math.max(0, p.coyote - DT);
 		if (move) p.facing = move;
-		p.vx = approach(p.vx, move * RUN, (grounded ? GROUND : AIR) * DT);
+		if (grounded) p.thrown = 0;
+		// A thrown toy keeps its flight unless it steers back
+		if (!p.thrown || (move && move !== Math.sign(p.vx))) p.vx = approach(p.vx, move * RUN, (grounded ? GROUND : AIR) * DT);
 		const wantX = p.vx * DT;
 		if (wantX && Math.abs(this.moveX(i, wantX)) < Math.abs(wantX) - SKIN) p.vx = 0;
 		if (input.jump && this.onRaft(i)) s.vote[i] = Math.max(1, s.tick - Math.min(input.age || 0, MAX_AGE));
@@ -213,20 +220,57 @@ export class Sim {
 			p.vy = JUMP;
 			p.buffer = p.coyote = 0;
 		}
+		else if (input.jump && !grounded && p.coyote <= 0 && this.hanging(i)) { p.vy = SLING; p.buffer = 0; ++s.slings; }
 		const wantY = p.vy * DT - 0.5 * GRAVITY * DT * DT;
 		p.vy = Math.max(p.vy - GRAVITY * DT, -MAX_FALL);
 		p.support = NONE;
 		if (wantY > 0) { if (this.lift(i, wantY) < wantY - SKIN) p.vy = 0; }
 		else {
-			const hit = { id: NONE };
+			const hit = { id: NONE }, falling = p.vy;
 			p.y += this.clamp(i, false, wantY, true, hit);
 			p.support = hit.id;
 			if (hit.id !== NONE) p.vy = 0;
+			if (hit.id === 0 && falling < -6) this.stomp(i);
 		}
 	}
+	// Landing hard on one end of a seesaw launches whoever stands on the other
+	stomp(i) {
+		for (const w of this.r.seesaws) if (overlaps(this.box(i), w.stomp)) for (const j of SLOTS) {
+			const q = this.s.players[j];
+			if (j !== i && this.solid(j) && q.support === 0 && overlaps(this.box(j), w.pad)) { Object.assign(q, { vy: w.speed, support: NONE, coyote: 0, buffer: 0 }); ++this.s.launches; }
+		}
+	}
+	// The team move: throw whoever stands on your head, or offer a high five to a friend beside you
+	act(i) {
+		const s = this.s, p = s.players[i], riders = SLOTS.filter(j => j !== i && this.solid(j) && s.players[j].support === PLAYER + i);
+		for (const j of riders) Object.assign(s.players[j], { vx: p.facing * THROW_X, vy: THROW_Y, facing: p.facing, support: NONE, coyote: 0, buffer: 0, fromMate: 1, thrown: 1 });
+		if (riders.length) { ++s.throws; return; }
+		p.five = 0.6;
+		const j = SLOTS.find(k => k !== i && this.solid(k) && s.players[k].five > 0 && Math.hypot(s.players[k].x - p.x, s.players[k].y - p.y) < 1.4);
+		if (j !== undefined) { p.five = s.players[j].five = 0; ++s.fives; }
+	}
+	lit() { return !this.r.dark || this.r.triggers.some((t, n) => t.platform === 'light' && this.on(n)); }
 	neighbour(i) { return this.solid(i) ? SLOTS.find(j => j > i && this.solid(j)) ?? -1 : -1; }
+	// On the end of a tight band below a friend who stands firm: jump and it slings you up
+	hanging(i) {
+		const all = this.s.players, p = all[i];
+		return !!this.r.ribbon && SLOTS.some(j => (this.neighbour(j) === i || this.neighbour(i) === j) && all[j].support !== NONE && all[j].y > p.y + 1 && Math.hypot(all[j].x - p.x, all[j].y - p.y) > this.r.ribbon * 0.8);
+	}
+	// The band stretches like rubber: the further apart, the harder it pulls both ends together
+	pullBand() {
+		const all = this.s.players, rest = this.r.ribbon;
+		if (rest) for (const a of SLOTS) {
+			const b = this.neighbour(a);
+			if (b < 0) continue;
+			const dx = all[b].x - all[a].x, dy = all[b].y - all[a].y, length = Math.hypot(dx, dy);
+			if (length <= rest) continue;
+			const nx = dx / length, ny = dy / length, apart = (all[b].vx - all[a].vx) * nx + (all[b].vy - all[a].vy) * ny, pull = Math.max(0, PULL * (length - rest) + 1.5 * apart) * DT;
+			for (const [i, sign] of [[a, 1], [b, -1]]) { all[i].vx += nx * pull * sign; if (all[i].support === NONE) all[i].vy += ny * pull * sign; }
+		}
+	}
+	// ...and never further than this
 	pullRibbon() {
-		const all = this.s.players, longest = this.r.ribbon;
+		const all = this.s.players, longest = this.r.ribbon && this.r.ribbon + STRETCH;
 		for (let pass = 0; longest && pass < 3; ++pass) for (const a of SLOTS) {
 			const b = this.neighbour(a);
 			if (b < 0) continue;
@@ -284,9 +328,11 @@ export class Sim {
 	step(inputs, authority = true) {
 		const s = this.s, r = this.r;
 		if (s.cleared) return '';
-		++s.tick;
+		++s.tick; ++s.total;
 		this.updateRaft();
 		this.movePlatforms();
+		for (const i of SLOTS) { const p = s.players[i]; p.five = Math.max(0, p.five - DT); if (inputs[i].act && this.solid(i)) this.act(i); }
+		this.pullBand();
 		// Lowest first, so a stack moves from the bottom up
 		SLOTS.filter(i => this.solid(i)).sort((a, b) => s.players[a].y - s.players[b].y).forEach(i => this.movePlayer(i, inputs[i]));
 		this.pullRibbon();
@@ -300,12 +346,13 @@ export class Sim {
 		let active = 0;
 		r.triggers.forEach((t, n) => {
 			const touched = () => SLOTS.some(i => this.solid(i) && overlaps(this.box(i), t.box));
-			const on = t.kind === 'rafttop' ? this.openPart(r.raft) >= 0.999 : t.kind === 'crowd' ? this.everyoneIn(t.box) : (t.kind === 'latch' && this.on(n)) || touched();
+			const on = t.kind === 'heavy' ? this.weight(t) >= t.need : t.kind === 'rafttop' ? this.openPart(r.raft) >= 0.999 : t.kind === 'crowd' ? this.everyoneIn(t.box) : (t.kind === 'latch' && this.on(n)) || touched();
 			active |= (on ? 1 : 0) << n;
 		});
 		s.active = active;
 		r.flags.forEach((f, n) => { if (n >= s.flag && this.everyoneIn(f)) s.flag = n + 1; });
 		this.updateItem(inputs);
+		r.cogs.forEach((c, n) => { if (!(s.cogs >> n & 1) && SLOTS.some(i => this.solid(i) && overlaps(this.box(i), c))) s.cogs |= 1 << n; });
 		if (SLOTS.some(i => { const a = this.box(i); return this.solid(i) && (a.y < r.bounds.y - 3 || r.hazards.some(h => overlaps(a, h)) || r.sweepers.some((_, n) => overlaps(a, this.sweeperBox(n)))); })) {
 			if (!authority) return '';
 			this.restart(false);
