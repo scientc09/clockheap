@@ -1,5 +1,6 @@
 // Rooms over the internet. Browsers talk to each other directly (WebRTC); the free public PeerJS service only introduces them.
 // The host runs the real game. Everybody else sends key presses, predicts, and corrects from the host's snapshots.
+import { ROUTES } from './relay.js';
 import { DT, MAX, MAX_AGE, Sim, freshPlayer, parseRoom } from './sim.js';
 import { LEVELS, forGroup, isMix, levelOf, mixOf } from './levels.js';
 import { AWARDS, Tally } from './awards.js';
@@ -44,7 +45,7 @@ export class Game {
 	openPeer(id) {
 		return new Promise((done, fail) => {
 			if (!window.Peer) { fail(Error('Could not load the online part of the game. Check the internet connection and reload.')); return; }
-			const peer = id ? new Peer(id) : new Peer();
+			const peer = new Peer(id, { config: { iceServers: ROUTES } });
 			// The introduction service sometimes does not answer: give up quickly so the caller can try again
 			const timer = setTimeout(() => { peer.destroy(); fail(Object.assign(Error('no answer'), { type: 'slow' })); }, 7000);
 			peer.on('open', () => { clearTimeout(timer); done(peer); });
@@ -75,7 +76,8 @@ export class Game {
 		for (let tries = 0; !this.peer || this.peer.destroyed; ++tries) try { await this.openPeer(); } catch { if (tries > 2) throw Error('Could not reach the online service. Check the internet connection and try again.'); }
 		return new Promise((done, fail) => {
 			const give = text => { clearTimeout(timer); this.peerError = null; fail(Error(text)); };
-			const timer = setTimeout(() => give('No answer from that room. The host needs to have the game open.'), 15000);
+			const blocked = 'The room is there, but your two networks block each other. Try a phone hotspot or another Wi-Fi on one side.';
+			const timer = setTimeout(() => give(this.link?.peerConnection?.remoteDescription ? blocked : 'No answer from that room. The host needs to have the game open.'), 20000); // an answer means the host is there and only the route is missing
 			this.peerError = e => { if (e.type === 'peer-unavailable') give('There is no room with that code right now. Check the letters with your friend.'); };
 			const c = this.link = this.peer.connect(PREFIX + code, { serialization: 'raw', reliable: false });
 			c.on('open', () => this.send(c, { t: 'hello', v: VERSION, token }));
@@ -87,7 +89,7 @@ export class Game {
 				this.fromHost(m);
 			}));
 			c.on('close', () => { if (c === this.link) this.lost(); });
-			c.on('iceStateChanged', s => { if (s === 'failed' && c === this.link) { give('Your two networks would not connect. Try a different Wi-Fi or a phone hotspot.'); this.lost(); } });
+			c.on('iceStateChanged', s => { if (s === 'failed' && c === this.link) { give(blocked); this.lost(); } });
 		});
 	}
 	lost() {

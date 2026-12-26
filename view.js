@@ -90,14 +90,15 @@ export class View {
 		// One shared picture: keeps every toy in sight, glides, never shows much outside the room
 		const b = r.bounds, xs = here.map(a => a.x), ys = here.map(a => a.y);
 		// On a phone the picture fills the screen, but the camera frames everything between the title and the buttons; below that there is only ground
-		const pad = this.inset, top = (pad?.top || 0) * dpr, free = Math.max(h * 0.3, h - top - (pad?.bottom || 0) * dpr), mid = top + free / 2, aspect = w / free;
+		const pad = this.inset, top = (pad?.top || 0) * dpr, free = Math.max(h * 0.3, h - top - (pad?.bottom || 0) * dpr), mid = top + free / 2, aspect = w / free, upright = w < h;
 		const x0 = Math.min(...xs, 1e9), x1 = Math.max(...xs, -1e9), y0 = Math.min(...ys, 1e9), y1 = Math.max(...ys, -1e9);
-		const wide = here.length ? Math.min(Math.max(aspect < 1 ? 13 : 17, x1 - x0 + 9, (y1 - y0 + (pad ? 5 : 6)) * aspect, (pad ? 6.4 : 7.6) * aspect), Math.max(b.w, b.h * aspect)) : b.w, tall = wide / aspect;
+		const wide = here.length ? Math.min(Math.max(pad && upright ? 9.5 : aspect < 1 ? 13 : 17, x1 - x0 + (pad && upright ? 6 : 9), (y1 - y0 + (pad ? 3.9 : 6)) * aspect, pad ? 0 : 7.6 * aspect), Math.max(b.w, b.h * aspect)) : b.w, tall = wide / aspect;
 		const keep = (v, low, size, half) => size <= half * 2 ? low + size / 2 : Math.max(low + half, Math.min(low + size - half, v));
 		const goal = { x: keep(here.length ? (x0 + x1) / 2 : b.x + b.w / 2, b.x, b.w, wide / 2), y: keep(here.length ? (y0 + y1) / 2 + (aspect > 2.2 ? 2.2 : 1.6) : 3, b.y + 0.8, b.h, tall / 2), w: wide };
-		if (pad && here.length) goal.y = Math.max(Math.min(...r.terrain.map(t => t.y + t.h)) - 1 + tall / 2, Math.min(y0 - 1 + tall / 2, (y0 + y1) / 2 + 2.2));
+		if (pad && here.length) goal.y = Math.max(Math.min(...r.terrain.map(t => t.y + t.h)) - 0.5 + tall / 2, Math.min(y0 - 0.5 + tall / 2, (y0 + y1) / 2 + 2.2));
 		if (!this.cam || this.camRoom !== game.room) { this.cam = { ...goal }; this.camRoom = game.room; }
-		if (this.fixed) this.cam = this.fixed; else for (const k of ['x', 'y', 'w']) this.cam[k] = ease(this.cam[k], goal[k], dt, k === 'w' ? 2.5 : pad && k === 'y' && goal.y < this.cam.y ? 14 : 5); // falls are followed at once, or somebody lands behind a button
+		if (this.fixed) this.cam = this.fixed; else for (const k of ['x', 'y', 'w']) this.cam[k] = ease(this.cam[k], goal[k], dt, k === 'w' ? (pad && goal.w > this.cam.w ? 7 : 2.5) : pad && k === 'y' && goal.y < this.cam.y ? 14 : 5); // falls are followed at once, or somebody lands behind a button
+		if (pad && here.length && !this.fixed) this.cam.y = Math.min(this.cam.y, Math.max(Math.min(...r.terrain.map(t => t.y + t.h)) - 0.5, y0 - 0.15) + this.cam.w / aspect / 2); // the lowest one never sinks behind the buttons
 		const cam = this.cam, z = w / cam.w;
 		const X = x => (x - cam.x) * z + w / 2, Y = y => mid - (y - cam.y) * z;
 

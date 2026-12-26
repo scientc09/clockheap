@@ -312,7 +312,7 @@ function aim(t) {
 function frameUp() {
 	if (!document.body.classList.contains('thumbs')) { view.inset = null; return; }
 	document.body.style.setProperty('--hud', $('top').offsetHeight + 'px'); // upright, the small buttons sit right below the title
-	const low = Math.min(...[...$('touch').children].map(b => b.getBoundingClientRect().top)), high = Math.max(...['top', 'says', 'corner'].map(id => $(id).getBoundingClientRect().bottom));
+	const low = Math.min(...[...$('touch').children].map(b => b.getBoundingClientRect().top)), high = Math.max(...(innerWidth > innerHeight ? ['top'] : ['top', 'says', 'corner']).map(id => $(id).getBoundingClientRect().bottom));
 	view.inset = { top: high, bottom: innerHeight - low };
 }
 new ResizeObserver(frameUp).observe($('top')); addEventListener('resize', frameUp);
